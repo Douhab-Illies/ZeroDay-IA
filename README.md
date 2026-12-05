@@ -37,16 +37,26 @@ Le point faible restant est **Bot**, dont le trafic discret ne se distingue pas 
 
 ### Sur un autre réseau (CSE-CIC-IDS2018)
 
-Le modèle à features par flux, entraîné sur 2017, a été testé sur CSE-CIC-IDS2018 (autre réseau, un an
-plus tard). La version utilisée n'ayant ni IP ni timestamp, ce test porte sur le modèle sans contexte.
+Entraîné sur 2017, le modèle a été testé sur CSE-CIC-IDS2018 (autre réseau, un an plus tard), sans
+utiliser aucune attaque étiquetée de 2018. Sur les 14 types d'attaques (version sans IP), seul le
+modèle à features par flux est testable :
 
 | Scénario | Faux positifs | Attaques détectées |
 |---|---|---|
 | Modèle de 2017 tel quel | 36 à 61 % | inutilisable |
 | Autoencodeur réentraîné sur le trafic **normal** de 2018 (sans étiquettes) | 1 % | **66 %** (88 % hors HOIC et Infiltration) |
 
+Avec contexte, sur la seule journée de 2018 qui garde les IP (20/02, DDoS LOIC-HTTP), et avec un
+modèle entraîné **sans aucun DDoS** (zero-day et nouveau réseau à la fois) :
+
+| Seuil recalibré sur du trafic normal de 2018, 1 % de faux positifs | Sans contexte | Avec contexte |
+|---|---|---|
+| Seuil seul | 50 % | **99,9 %** |
+| + autoencodeur réentraîné sur le trafic normal de 2018 | 88 % | **100 %** |
+
 Les 99,6 % ne se transposent donc pas tels quels : sur un nouveau réseau, le modèle doit d'abord
-réapprendre le trafic normal local.
+réapprendre le trafic normal local, ou au moins recalibrer son seuil. Les features de contexte sont
+celles qui se transposent le mieux.
 
 Détails, comparaison des variantes et limites : [docs/resultats.md](docs/resultats.md).
 
@@ -70,13 +80,21 @@ et `GeneratedLabelledFlows.zip`) et placez les CSV ainsi :
 CSV/
 ├── MachineLearningCVE/      8 CSV (features par flux)
 ├── TrafficLabelling /       8 CSV (avec IP et timestamps). Le nom se termine par un espace.
-└── CSE-CIC-IDS2018/         14 CSV, un par attaque (facultatif, pour le test inter-réseaux)
+├── CSE-CIC-IDS2018/         14 CSV, un par attaque (facultatif, pour le test inter-réseaux)
+└── CSE-CIC-IDS2018-officiel/ 10 CSV, un par jour (facultatif, test avec contexte)
+```
+
+La version officielle de CSE-CIC-IDS2018 est en accès libre sur AWS (aucun compte nécessaire) :
+
+```bash
+aws s3 sync --no-sign-request --region ca-central-1 \
+  "s3://cse-cic-ids2018/Processed Traffic Data for ML Algorithms/" CSV/CSE-CIC-IDS2018-officiel/
 ```
 
 ## Utilisation
 
 ```bash
-make all          # tout le pipeline, 2017 puis test sur 2018 (~50 min sur Apple M5)
+make all          # tout le pipeline, 2017 puis tests sur 2018 (~2 h sur Apple M5)
 ```
 
 Ou étape par étape, avec la commande `zeroday-ai` (dans `.venv/bin/`, ou directement après `source .venv/bin/activate`) :
@@ -90,7 +108,8 @@ Ou étape par étape, avec la commande `zeroday-ai` (dans `.venv/bin/`, ou direc
 | `zeroday-ai train --no-ports` | modèle final | `models/ZeroDay-AI/` |
 | `zeroday-ai predict fichier.csv` | analyse d'un CSV de flux | `results/predictions.csv` |
 | `zeroday-ai preprocess --cic2018` | nettoyage de CSE-CIC-IDS2018 | `data/processed/` |
-| `zeroday-ai cross-dataset [--no-ports]` | test inter-réseaux : entraîné sur 2017, testé sur 2018 | `results/cross_dataset*` |
+| `zeroday-ai preprocess --cic2018 --context` | journée du 20/02/2018 avec IP, features de contexte | `data/processed/` |
+| `zeroday-ai cross-dataset [--no-ports] [--context] [--exclude DDoS]` | test inter-réseaux : entraîné sur 2017, testé sur 2018 | `results/cross_dataset*` |
 
 `zeroday-ai <commande> --help` détaille les options. Exemple d'analyse (format TrafficLabelling, avec IP et timestamp) :
 
@@ -106,7 +125,7 @@ Le fichier `results/predictions.csv` donne, pour chaque flux, l'alerte, le score
 ## Tests
 
 ```bash
-make test         # 67 tests, environ 5 secondes
+make test         # 69 tests, environ 5 secondes
 make lint         # style du code (ruff)
 ```
 

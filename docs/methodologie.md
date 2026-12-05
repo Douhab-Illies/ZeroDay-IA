@@ -33,7 +33,9 @@ Le nom `TrafficLabelling ` se termine par un espace dans l'archive d'origine. Le
 dans `CSV/CSE-CIC-IDS2018/` (version organisée par type d'attaque, un CSV par attaque). Cette version n'a
 ni IP ni timestamp, donc seules les features par flux sont utilisables. `src/zeroday_ai/cic2018.py`
 renomme ses colonnes (noms abrégés de CICFlowMeter, par exemple `Tot Fwd Pkts`) au format de 2017 et
-applique le même nettoyage.
+applique le même nettoyage. Pour le modèle avec contexte, la version officielle (un CSV par jour,
+`CSV/CSE-CIC-IDS2018-officiel/`) est utilisée : seule sa journée du 20/02/2018 a les IP. L'heure y est
+aussi notée sur 12 h sans AM/PM et reçoit la même correction.
 
 Répartition après nettoyage (dataset avec contexte, 2 717 176 flux) :
 
@@ -137,6 +139,9 @@ entraîné sur CIC-IDS2017 avec toutes les familles, puis testé sur CSE-CIC-IDS
 plus strict au plus réaliste : sans adaptation ; seuil recalibré sur du bénin 2018 ; autoencodeur
 réentraîné sur du bénin 2018. Aucun n'utilise d'attaque étiquetée de 2018. Le bénin 2018 est réparti en
 trois lots disjoints d'un million de flux (entraînement de l'autoencodeur, recalibration, test).
+Avec `--with-ips` et `--context`, le test porte sur la journée du 20/02/2018 et le modèle avec contexte ;
+`--exclude DDoS` retire en plus le DDoS de l'entraînement, pour un test à la fois zero-day et
+inter-réseaux.
 
 **Baselines** : un Isolation Forest et un autoencodeur seul, entraînés sur le bénin et sur les
 features par flux (`CSV/MachineLearningCVE`). Comme ils ne voient aucune attaque, toutes les attaques
@@ -153,7 +158,7 @@ sont pour eux des zero-days.
 - **Familles minuscules** : Infiltration (36 flux) et Heartbleed (11 flux) donnent des pourcentages
   peu fiables.
 - **Changement de réseau** : le test sur CSE-CIC-IDS2018 montre que le modèle doit au minimum
-  réapprendre le trafic normal du nouveau réseau. Ce test n'a pu porter que sur le modèle sans
-  contexte, faute d'IP et de timestamps dans la version de 2018 utilisée.
+  réapprendre le trafic normal du nouveau réseau, ou au moins recalibrer son seuil. Le modèle avec
+  contexte n'a pu être testé que sur une journée et une attaque de 2018 (la seule avec les IP).
 - **Conflits dans les données** : quelques centaines de flux d'attaque ont exactement les mêmes
   features qu'un flux bénin. Aucun modèle ne peut les distinguer.

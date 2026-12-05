@@ -5,6 +5,7 @@ Usage :
   zeroday-ai preprocess --context  # TrafficLabelling + features de contexte (IP, temps)
                                  #   -> data/processed/cicids2017_ctx.parquet
   zeroday-ai preprocess --cic2018  # CSE-CIC-IDS2018 au format 2017 -> data/processed/cse-cicids2018.parquet
+  zeroday-ai preprocess --cic2018 --context  # journée du 20/02/2018 avec IP -> features de contexte
 """
 import argparse
 from pathlib import Path
@@ -15,9 +16,11 @@ import pandas as pd
 from zeroday_ai.common import (
     PROCESSED,
     PROCESSED_2018,
+    PROCESSED_2018_CTX,
     PROCESSED_CTX,
     RAW_DIR,
     RAW_DIR_2018,
+    RAW_DIR_2018_OFFICIAL,
     RAW_DIR_CTX,
     SEED,
 )
@@ -114,11 +117,15 @@ def build(raw_dir: Path, out: Path, context=False) -> pd.DataFrame:
 
 def main():
     p = argparse.ArgumentParser(description="Nettoie les CSV de CIC-IDS2017.")
-    group = p.add_mutually_exclusive_group()
-    group.add_argument("--context", action="store_true", help="ajoute les features de contexte (TrafficLabelling)")
-    group.add_argument("--cic2018", action="store_true", help="CSE-CIC-IDS2018, pour le test inter-réseaux")
+    p.add_argument("--context", action="store_true", help="ajoute les features de contexte (fichiers avec IP)")
+    p.add_argument("--cic2018", action="store_true",
+                   help="CSE-CIC-IDS2018, pour le test inter-réseaux (avec --context : journée du 20/02, avec IP)")
     args = p.parse_args()
-    if args.cic2018:
+    if args.cic2018 and args.context:
+        from zeroday_ai.cic2018 import FILE_WITH_IPS, build_2018_context
+
+        build_2018_context(RAW_DIR_2018_OFFICIAL / FILE_WITH_IPS, PROCESSED_2018_CTX)
+    elif args.cic2018:
         from zeroday_ai.cic2018 import build_2018
 
         build_2018(RAW_DIR_2018, PROCESSED_2018)

@@ -12,8 +12,8 @@ help:
 	@echo "make baselines  Isolation Forest et autoencodeur (références)"
 	@echo "make lofo       évaluation zero-day des 4 variantes de ZeroDay-AI (~20 min)"
 	@echo "make train      entraîne le modèle final -> models/ZeroDay-AI/"
-	@echo "make data2018   nettoie CSE-CIC-IDS2018 (CSV/CSE-CIC-IDS2018/)"
-	@echo "make cross      test inter-réseaux : entraîné sur 2017, testé sur 2018 (~20 min)"
+	@echo "make data2018   nettoie CSE-CIC-IDS2018 (par attaque, et journée du 20/02 avec IP)"
+	@echo "make cross      test inter-réseaux : entraîné sur 2017, testé sur 2018 (~1 h 30)"
 	@echo "make figures    copie les figures clés dans docs/figures/"
 	@echo "make all        tout le pipeline (2017, puis test sur 2018)"
 	@echo "make clean      supprime results/"
@@ -49,10 +49,15 @@ train:
 
 data2018:
 	$(ZD) preprocess --cic2018
+	$(ZD) preprocess --cic2018 --context
 
 cross:
 	$(ZD) cross-dataset
 	$(ZD) cross-dataset --no-ports
+	$(ZD) cross-dataset --context --no-ports
+	$(ZD) cross-dataset --context --no-ports --exclude DDoS
+	$(ZD) cross-dataset --with-ips --no-ports
+	$(ZD) cross-dataset --with-ips --no-ports --exclude DDoS
 
 figures:
 	mkdir -p docs/figures
@@ -66,6 +71,7 @@ figures:
 	cp results/isolation_forest_confusion.png docs/figures/baseline_isolation_forest_confusion.png
 	cp results/cross_dataset_noctx_noports.png docs/figures/cross_dataset_sans_ports.png
 	cp results/cross_dataset_noctx.png docs/figures/cross_dataset_avec_ports.png
+	cp results/cross_dataset_20fev_noports_sans-DDoS.png docs/figures/cross_dataset_20fev_contexte_zeroday.png
 
 all: data baselines lofo train data2018 cross figures
 

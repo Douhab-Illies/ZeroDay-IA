@@ -116,9 +116,11 @@ Le modèle est entraîné sur CIC-IDS2017 et testé sur [CSE-CIC-IDS2018](https:
 capturé un an plus tard sur un autre réseau (infrastructure AWS, autres machines), soit 3,7 millions de
 flux bénins et 1,35 million d'attaques après nettoyage.
 
-**Limite** : la version de 2018 utilisée n'a ni IP ni timestamp. Les features de contexte sont donc
-impossibles à calculer, et ce test porte sur **le modèle à features par flux** (autoencodeur et
-gradient boosting, sans contexte), pas sur le modèle final.
+**Limite** : cette version de 2018 (un CSV par type d'attaque) n'a ni IP ni timestamp. Les features
+de contexte sont donc impossibles à calculer, et ce premier test porte sur **le modèle à features par
+flux** (autoencodeur et gradient boosting, sans contexte). Le modèle final, avec contexte, est testé
+dans la [section 6 bis](#6-bis-le-modèle-avec-contexte-sur-la-journée-du-20022018) sur la seule
+journée de 2018 qui garde les IP.
 
 Trois scénarios, aucun n'utilisant d'attaque étiquetée de 2018 :
 
@@ -161,8 +163,8 @@ Trois scénarios, aucun n'utilisant d'attaque étiquetée de 2018 :
 
 - **HOIC (0 %) est un vrai échec zero-day.** Cet outil de DDoS n'existe pas dans 2017, et ses flux,
   pris un par un, ressemblent à des requêtes HTTP normales. Les features de contexte (volume vers une
-  même cible) seraient exactement ce qu'il faut, mais elles ne sont pas calculables sur cette version
-  de 2018.
+  même cible) seraient exactement ce qu'il faut, mais la journée de HOIC (21/02) n'a pas d'IP, même
+  dans la version officielle.
 - **Infiltration (ROC-AUC 0,53, soit le hasard)** : dans CSE-CIC-IDS2018, ces flux sont étiquetés
   d'après l'IP de la machine infectée sur la période de l'attaque. La plupart sont du trafic normal de
   cette machine, et aucun modèle ne peut les distinguer. C'est un défaut d'étiquetage connu du dataset.
@@ -179,6 +181,50 @@ Trois scénarios, aucun n'utilisant d'attaque étiquetée de 2018 :
 - 2,4 millions de flux sont présents dans plusieurs fichiers, surtout du trafic bénin partagé entre
   les fichiers d'attaques. Ils sont dédupliqués.
 
+## 6 bis. Le modèle avec contexte, sur la journée du 20/02/2018
+
+Dans la version officielle de CSE-CIC-IDS2018 (« Processed Traffic Data for ML Algorithms », un CSV
+par jour), **seule la journée du mardi 20/02/2018 garde les IP** ; les autres n'ont que le timestamp.
+Cette journée permet donc de calculer les mêmes features de contexte qu'en 2017
+(`zeroday-ai preprocess --cic2018 --context`). Elle contient 7,29 millions de flux bénins et une
+attaque : **DDoS LOIC-HTTP** (576 168 flux), lancée par 10 machines contre un serveur web.
+
+Pour que ce soit un vrai zero-day, le modèle est entraîné sur 2017 **sans aucun exemple de DDoS**
+(`--exclude DDoS`). LOIC-HTTP est donc à la fois une famille jamais vue et un réseau jamais vu.
+Configuration du modèle final : AE + GBM, somme, sans ports.
+
+| Scénario (1 % de faux positifs) | Sans contexte | **Avec contexte** |
+|---|---|---|
+| Sans adaptation | 24 % de faux positifs ⚠ | 73 % de faux positifs ⚠ |
+| Seuil recalibré sur du bénin 2018 | 50,2 % (AUC 0,942) | **99,9 %** (AUC 1,000) |
+| AE réentraîné sur du bénin 2018 | 88,4 % (AUC 0,982) | **100,0 %** (AUC 1,000) |
+
+Avec DDoS dans l'entraînement 2017, on obtient le même 99,9 % / 100 % avec contexte, contre
+68,0 % / 93,1 % sans.
+
+![Modèle avec contexte, LOIC-HTTP en zero-day sur 2018](figures/cross_dataset_20fev_contexte_zeroday.png)
+
+**Ce que ça montre**
+
+- **Le contexte est ce qui se transpose le mieux d'un réseau à l'autre.** Le gradient boosting avec
+  contexte, qui n'a jamais vu de DDoS, détecte 99,9 % de LOIC-HTTP après une simple recalibration du
+  seuil. Il a appris sur les DoS de 2017 qu'un volume anormal vers une même cible est suspect, et cette
+  règle reste vraie sur un autre réseau. Les features par flux, elles, dépendent davantage du réseau.
+- **L'attaque n'a pourtant pas la même forme qu'en 2017.** En 2017, le DDoS venait d'une seule
+  adresse (6 435 flux par minute et par source, en médiane). En 2018, il est réparti sur 10 machines
+  (924 flux par minute et par source), mais la victime reçoit 9 208 flux par minute, contre 34 en
+  médiane pour le trafic normal. Les features par destination le trahissent.
+- **Sans adaptation, le modèle reste inutilisable** (73 % de faux positifs) : le réseau de 2018 est
+  beaucoup plus grand (31 000 adresses sources dans la journée), et les comptages de contexte du trafic
+  normal y sont différents. Recalibrer le seuil sur du trafic normal local suffit à corriger.
+- **L'autoencodeur de 2017 seul, recalibré, détecte 0 %** (AUC 0,53) : tout le trafic de 2018 lui
+  paraît anormal, attaque ou non. Réentraîné sur le bénin de 2018, il monte à 100 %.
+
+**Limites** : une seule attaque, et une attaque bruyante. LOIC-HTTP inonde un serveur : c'est le cas
+le plus favorable pour des features de volume. Ce résultat ne dit rien des attaques discrètes (Bot,
+Infiltration), ni de HOIC, dont la journée n'a pas d'IP. Pour HOIC, il faudrait extraire les flux des
+captures brutes (.pcap) du 21/02/2018 avec CICFlowMeter.
+
 ## 7. Ce qui reste difficile
 
 - **Bot dans 2017 (6 %)** : le bot Ares contacte son serveur de commande avec peu de connexions,
@@ -188,7 +234,7 @@ Trois scénarios, aucun n'utilisant d'attaque étiquetée de 2018 :
   au minimum réentraîner l'autoencodeur sur le trafic normal local. Piste : adapter aussi le gradient
   boosting (adaptation de domaine) et entraîner sur plusieurs réseaux à la fois.
 - **Nouveaux outils d'attaque discrets par flux** (HOIC) : seules les features de contexte peuvent les
-  attraper. Piste : tester le modèle avec contexte sur une version de 2018 qui contient les IP et les
-  timestamps.
+  attraper. Sur LOIC-HTTP, elles font passer la détection zero-day de 88 % à 100 % (section 6 bis).
+  Piste : extraire les flux, avec IP, des captures brutes du 21/02/2018 pour tester HOIC.
 
 Voir aussi les [biais connus](methodologie.md#7-biais-et-limites-connus).
