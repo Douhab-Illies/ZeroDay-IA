@@ -2,7 +2,7 @@
 PY := .venv/bin/python
 ZD := .venv/bin/zeroday-ai
 
-.PHONY: help setup test lint data data2018 baselines lofo train cross figures all clean
+.PHONY: help setup test lint data data2018 baselines lofo train cross figures all clean demo demo-data
 
 help:
 	@echo "make setup      crée l'environnement virtuel et installe le projet (+ outils de dev)"
@@ -15,6 +15,8 @@ help:
 	@echo "make data2018   nettoie CSE-CIC-IDS2018 (par attaque, et journée du 20/02 avec IP)"
 	@echo "make cross      test inter-réseaux : entraîné sur 2017, testé sur 2018 (~1 h 30)"
 	@echo "make figures    copie les figures clés dans docs/figures/"
+	@echo "make demo-data  télécharge les captures d'exemple de la démo (extraits de CSE-CIC-IDS2018)"
+	@echo "make demo       lance la démo web (analyse d'un fichier pcap) sur http://localhost:8501"
 	@echo "make all        tout le pipeline (2017, puis test sur 2018)"
 	@echo "make clean      supprime results/"
 
@@ -22,7 +24,7 @@ setup:
 	python3 -m venv .venv
 	$(PY) -m pip install --upgrade pip
 	$(PY) -m pip install -r requirements.txt
-	$(PY) -m pip install -e ".[dev]"
+	$(PY) -m pip install -e ".[dev,demo]"
 
 test:
 	$(PY) -m pytest
@@ -74,6 +76,12 @@ figures:
 	cp results/cross_dataset_20fev_noports_sans-DDoS.png docs/figures/cross_dataset_20fev_contexte_zeroday.png
 
 all: data baselines lofo train data2018 cross figures
+
+demo-data:
+	$(ZD) demo --download-examples
+
+demo:
+	$(ZD) demo
 
 clean:
 	rm -rf results

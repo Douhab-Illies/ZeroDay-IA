@@ -13,6 +13,7 @@ reste entre 0,97 % et 1,03 % dans toutes les configurations.
 | Qu'apportent le contexte et les ports ? | Le contexte est décisif (PortScan, BruteForce). Les ports aidaient surtout par des raccourcis propres au dataset : le modèle final s'en passe. | 2 |
 | Fonctionne-t-il sur un autre réseau (CSE-CIC-IDS2018) ? | Pas tel quel (36 à 61 % de fausses alertes). Après réapprentissage du trafic normal local : 66 % de détection, 88 % hors HOIC et Infiltration. | 6 |
 | Le contexte aide-t-il sur un autre réseau ? | Oui : sur un DDoS jamais vu, 88 % sans contexte, 100 % avec. Mais une seule attaque, bruyante, a pu être testée. | 6 bis |
+| Et HOIC, l'échec du modèle sans contexte ? | Flux recalculés depuis les captures brutes : détecté à 100 % avec contexte, par un modèle qui n'a jamais vu de DDoS (contre 0 % sans contexte). | 6 ter |
 
 ## 1. Détection zero-day du modèle final
 
@@ -234,6 +235,38 @@ le plus favorable pour des features de volume. Ce résultat ne dit rien des atta
 Infiltration), ni de HOIC, dont la journée n'a pas d'IP. Pour HOIC, il faudrait extraire les flux des
 captures brutes (.pcap) du 21/02/2018 avec CICFlowMeter.
 
+## 6 ter. HOIC avec contexte, depuis les captures brutes
+
+La journée de HOIC (21/02/2018) n'a pas d'IP dans les CSV de CSE-CIC-IDS2018. Mais les captures brutes
+(pcap) du dataset sont publiques : celle du serveur visé (172.31.69.28, 2 Go, 2,17 millions de flux)
+a été repassée dans l'extracteur de flux de ZeroDay-AI, qui reproduit CICFlowMeter (validé à 99,6 %
+ou plus sur chaque feature, voir [docs/demo.md](demo.md#du-pcap-aux-flux--reproduire-cicflowmeter)).
+Les flux HOIC sont identifiés par l'IP des 10 machines attaquantes.
+
+Seuil réglé sur le trafic normal de 2018 (1 million de flux bénins du 20/02, avec contexte) :
+
+| Modèle (contexte, sans ports) | Faux positifs mesurés | HOIC détecté | ROC-AUC |
+|---|---|---|---|
+| Final (toutes les familles de 2017) | 1,0 % | 99,9 % | 1,000 |
+| **Entraîné sans aucun DDoS** | 1,0 % | **100 %** | 1,000 |
+| Entraîné sans aucun DDoS, seuil à 0,1 % | 0,09 % | 99,9 % | |
+
+Pour mémoire, sans contexte (section 6), HOIC était détecté à **0 %**.
+
+- **Le contexte résout HOIC.** Prises une par une, ses connexions ressemblent à des requêtes web
+  normales. Mais la cible reçoit de 37 000 à 48 000 connexions par minute, contre une valeur typique
+  de 63 dans le trafic normal de 2017.
+- **C'est une vraie détection zero-day sur un nouveau réseau** : le modèle sans DDoS n'a vu, en
+  attaques volumétriques, que les DoS de 2017 (une seule source). Il ne connaît ni HOIC, ni le réseau
+  de 2018 ; seul le seuil vient du trafic normal de 2018.
+- **Réserve** : le contexte de HOIC est calculé sur la capture du serveur visé, celui du bénin de
+  référence sur les flux de tout le réseau (CSV officiel). Les comptages vers la cible, qui portent la
+  détection, sont les mêmes dans les deux cas ; les comptages par source peuvent être sous-estimés dans
+  la capture.
+
+Même démarche sur la force brute SSH du 14/02 (capture du serveur visé, 1 761 connexions d'attaque) :
+99,9 % détectées au seuil de 2017.
+
 ## 7. Ce qui reste difficile
 
 - **Bot dans 2017 (6 %)** : le bot Ares contacte son serveur de commande avec peu de connexions,
@@ -242,8 +275,8 @@ captures brutes (.pcap) du 21/02/2018 avec CICFlowMeter.
 - **Changement de réseau** : sans adaptation, le modèle est inutilisable sur un nouveau réseau. Il faut
   au minimum réentraîner l'autoencodeur sur le trafic normal local. Piste : adapter aussi le gradient
   boosting (adaptation de domaine) et entraîner sur plusieurs réseaux à la fois.
-- **Nouveaux outils d'attaque discrets par flux** (HOIC) : seules les features de contexte peuvent les
-  attraper. Sur LOIC-HTTP, elles font passer la détection zero-day de 88 % à 100 % (section 6 bis).
-  Piste : extraire les flux, avec IP, des captures brutes du 21/02/2018 pour tester HOIC.
+- **Attaques volumétriques discrètes par flux** (HOIC) : résolues par les features de contexte (0 %
+  sans, 100 % avec, sections 6 bis et 6 ter). Le contexte ne dit rien, en revanche, des attaques à
+  faible volume (Bot, Infiltration).
 
 Voir aussi les [biais connus](methodologie.md#7-biais-et-limites-connus).

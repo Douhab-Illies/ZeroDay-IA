@@ -6,7 +6,10 @@
 [![Licence MIT](https://img.shields.io/badge/licence-MIT-green)](LICENSE)
 
 Détection d'attaques réseau **jamais vues** (zero-day) par deep learning et apprentissage automatique,
-sur le dataset [CIC-IDS2017](https://www.unb.ca/cic/datasets/ids-2017.html).
+entraînée sur [CIC-IDS2017](https://www.unb.ca/cic/datasets/ids-2017.html), testée sur un second réseau
+(CSE-CIC-IDS2018), avec une **démo web qui analyse un fichier pcap**.
+
+![Démo : analyse d'une capture contenant un DDoS HOIC](docs/figures/demo.png)
 
 ZeroDay-AI combine :
 - un **autoencodeur** qui apprend le trafic normal et signale tout ce qui s'en écarte ;
@@ -23,7 +26,9 @@ ZeroDay-AI combine :
    pour ça d'enregistrer du trafic local, sans rien étiqueter.
 3. **Les features de contexte** (comportement d'une machine sur 1 et 5 minutes) sont ce qui se
    transpose le mieux d'un réseau à l'autre. Sur un DDoS jamais vu et un réseau jamais vu, elles font
-   passer la détection de 88 % à 100 %.
+   passer la détection de 88 % à 100 %. HOIC, jamais détecté sans contexte (0 %), l'est à 100 % avec.
+4. **La démo** reconstitue les connexions d'un pcap avec les mêmes features que CICFlowMeter (bugs
+   compris, validé sur les captures brutes de 2018), puis affiche les attaques et explique chaque alerte.
 
 ## Résultats
 
@@ -65,6 +70,10 @@ modèle entraîné **sans aucun DDoS** (zero-day et nouveau réseau à la fois) 
 | Seuil seul | 50 % | **99,9 %** |
 | + autoencodeur réentraîné sur le trafic normal de 2018 | 88 % | **100 %** |
 
+Depuis les captures brutes du 21/02 (flux recalculés par ZeroDay-AI), **HOIC** est détecté à **100 %**
+par ce même modèle sans DDoS, pour 1 % de fausses alertes sur le trafic normal de 2018. Sans contexte :
+0 %.
+
 Les 99,6 % ne se transposent donc pas tels quels : sur un nouveau réseau, le modèle doit d'abord
 réapprendre le trafic normal local, ou au moins recalibrer son seuil. Les features de contexte sont
 celles qui se transposent le mieux.
@@ -81,8 +90,11 @@ cd ZeroDay-IA
 make setup        # environnement virtuel, dépendances, commande zeroday-ai
 ```
 
-`make setup` installe les versions exactes testées (`requirements.txt`), puis le projet lui-même
-(`pip install -e ".[dev]"`, défini dans `pyproject.toml`).
+`make setup` installe les versions exactes testées (`requirements.txt`), puis le projet lui-même avec
+les outils de développement et la démo web (`pip install -e ".[dev,demo]"`, défini dans `pyproject.toml`).
+
+Le dataset n'est nécessaire que pour entraîner et évaluer le modèle. Pour la démo seule, il suffit
+d'un modèle entraîné dans `models/ZeroDay-AI/` (voir [Démo web](#démo-web)).
 
 Téléchargez ensuite [CIC-IDS2017](https://www.unb.ca/cic/datasets/ids-2017.html) (`MachineLearningCSV.zip`
 et `GeneratedLabelledFlows.zip`) et placez les CSV ainsi :
@@ -121,6 +133,8 @@ Ou étape par étape, avec la commande `zeroday-ai` (dans `.venv/bin/`, ou direc
 | `zeroday-ai preprocess --cic2018` | nettoyage de CSE-CIC-IDS2018 | `data/processed/` |
 | `zeroday-ai preprocess --cic2018 --context` | journée du 20/02/2018 avec IP, features de contexte | `data/processed/` |
 | `zeroday-ai cross-dataset [--no-ports] [--context] [--exclude DDoS]` | test inter-réseaux : entraîné sur 2017, testé sur 2018 | `results/cross_dataset*` |
+| `zeroday-ai flows capture.pcap` | extrait les flux d'un pcap (format CICFlowMeter) | `capture_flows.csv` |
+| `zeroday-ai demo [--download-examples]` | démo web (ou téléchargement des exemples) | navigateur |
 
 `zeroday-ai <commande> --help` détaille les options. Exemple d'analyse (format TrafficLabelling, avec IP et timestamp) :
 
@@ -133,17 +147,41 @@ zeroday-ai predict "CSV/TrafficLabelling /Friday-WorkingHours-Afternoon-PortScan
 
 Le fichier `results/predictions.csv` donne, pour chaque flux, l'alerte, le score global et le score de chaque composant.
 
+## Démo web
+
+```bash
+make demo-data    # une seule fois : deux captures d'exemple (DDoS HOIC, force brute SSH ; ~75 Mo, ~8 min)
+make demo         # ouvre l'application sur http://localhost:8501 (Ctrl+C pour l'arrêter)
+```
+
+La démo utilise le modèle entraîné `models/ZeroDay-AI/` (`make train`). Les exemples sont des extraits
+des captures brutes de CSE-CIC-IDS2018, lus à distance sur AWS : seule la partie utile est téléchargée.
+
+| Exemple | Contenu | Résultat |
+|---|---|---|
+| `ddos_hoic_2018-02-21.pcap` | 3 min de trafic normal, puis DDoS HOIC par 10 machines | 100 % détecté, profil « DDoS » |
+| `ssh_bruteforce_2018-02-14.pcap` | 4 min de trafic normal, puis force brute SSH | 99,9 % détecté, profil « Force brute SSH » |
+
+On charge un fichier `.pcap` (Wireshark, tcpdump) ou un exemple. L'application reconstitue les
+connexions, les note avec ZeroDay-AI et affiche les incidents (source → cible, profil probable :
+scan, force brute, DoS, DDoS…), une chronologie, et pour chaque incident les caractéristiques qui
+s'écartent le plus du trafic normal. Une capture de trafic normal du réseau peut servir à régler le
+seuil. Détails, validation de l'extraction des flux et limites : [docs/demo.md](docs/demo.md).
+
 ## Tests
 
 ```bash
-make test         # 69 tests, environ 5 secondes
+make test         # 90 tests, environ 5 secondes
 make lint         # style du code (ruff)
 ```
 
 Les tests utilisent de petites données synthétiques et n'ont pas besoin du dataset. Ils couvrent le
 nettoyage (chaque défaut connu de CIC-IDS2017), les features de contexte, la calibration, la fusion,
-l'entraînement complet de ZeroDay-AI, la sauvegarde et le rechargement, l'évaluation et la commande
-`zeroday-ai`. GitHub Actions les lance à chaque push, sous Python 3.10 et 3.12.
+l'entraînement complet de ZeroDay-AI, la sauvegarde et le rechargement, l'évaluation, l'extraction des
+flux d'un pcap (chaque règle de CICFlowMeter, sur des paquets construits un par un), les profils
+d'attaque de la démo et la commande `zeroday-ai`. Si le modèle entraîné est présent, l'application web
+complète est aussi lancée sur une capture de scan de ports. GitHub Actions lance les tests à chaque
+push, sous Python 3.10 et 3.12.
 
 ## Structure
 
@@ -153,6 +191,12 @@ l'entraînement complet de ZeroDay-AI, la sauvegarde et le rechargement, l'éval
 │   ├── preprocess.py       nettoyage des CSV
 │   ├── context.py          features de contexte (fenêtres de 1 et 5 min)
 │   ├── cic2018.py          CSE-CIC-IDS2018 au format de 2017
+│   ├── pcap/
+│   │   └── flows.py        pcap -> flux, avec les features (et les bugs) de CICFlowMeter-V3
+│   ├── demo/
+│   │   ├── app.py          application web (Streamlit)
+│   │   ├── analysis.py     alertes -> incidents, profils d'attaque, explications
+│   │   └── examples.py     extraits de captures CSE-CIC-IDS2018 (lecture du zip à distance)
 │   ├── evaluate.py         seuil, métriques, matrices de confusion, courbes ROC
 │   ├── common.py           chemins, chargement, transformation des features
 │   ├── models/
@@ -171,17 +215,18 @@ l'entraînement complet de ZeroDay-AI, la sauvegarde et le rechargement, l'éval
 ├── docs/
 │   ├── methodologie.md     données, nettoyage, features, modèle, protocole d'évaluation
 │   ├── resultats.md        résultats détaillés et limites
+│   ├── demo.md             démo web, extraction des flux d'un pcap
 │   └── figures/
 ├── .github/workflows/ci.yml
 ├── pyproject.toml          métadonnées, dépendances, commande zeroday-ai, config pytest/ruff
 ├── requirements.txt        versions exactes testées
 ├── Makefile
-├── CHANGELOG.md          historique des versions
+├── CHANGELOG.md            historique des versions
 └── LICENSE                 MIT
 ```
 
-Ne sont pas versionnés (voir `.gitignore`) : `CSV/` (dataset brut), `data/` (données nettoyées),
-`results/` et `models/` (régénérés par `make all`). Pour utiliser un autre dossier de travail,
+Ne sont pas versionnés (voir `.gitignore`) : `CSV/` (dataset brut), `data/` (données nettoyées et
+captures d'exemple de la démo), `results/` et `models/` (régénérés par `make all` et `make demo-data`). Pour utiliser un autre dossier de travail,
 définissez la variable d'environnement `ZERODAY_HOME`.
 
 ## Références
@@ -189,6 +234,8 @@ définissez la variable d'environnement `ZERODAY_HOME`.
 - I. Sharafaldin, A. H. Lashkari, A. A. Ghorbani. *Toward Generating a New Intrusion Detection Dataset
   and Intrusion Traffic Characterization*. ICISSP 2018. (CIC-IDS2017)
 - L. Ruff et al. *Deep Semi-Supervised Anomaly Detection*. ICLR 2020. (Deep SAD)
+- CSE-CIC-IDS2018 : [unb.ca/cic/datasets/ids-2018.html](https://www.unb.ca/cic/datasets/ids-2018.html)
+  (flux et captures brutes, en accès libre sur AWS).
 
 ## Licence
 

@@ -46,6 +46,9 @@ class DeepSADNet(nn.Module):
         return self.net(x)
 
 
+VAL_PREFIX = "val_ref__"
+
+
 class Calibrator:
     """Score brut -> surprise = -log10((nb de bénins de référence >= score + 1) / (n + 1))."""
 
@@ -188,8 +191,13 @@ class ZeroDayAI:
         stack = np.stack([S[c] for c in comps])
         return stack.max(axis=0) if mode == "max" else stack.sum(axis=0)
 
-    def threshold_for(self, comps, mode="sum"):
-        return float(np.quantile(self.fuse(self.val_ref, comps, mode), 1 - self.target_fpr))
+    def threshold_for(self, comps, mode="sum", target_fpr=None):
+        fpr = self.target_fpr if target_fpr is None else target_fpr
+        return float(np.quantile(self.fuse(self.val_ref, comps, mode), 1 - fpr))
+
+    def expected_fpr(self, threshold):
+        """Part du bénin de référence (moitié B) au-dessus d'un seuil donné."""
+        return float((self.fuse(self.val_ref, self.fusion, self.mode) > threshold).mean())
 
     def score(self, X):
         return self.fuse(self.surprisals(X), self.fusion, self.mode)
@@ -208,7 +216,10 @@ class ZeroDayAI:
         joblib.dump(self.gbm, path / "gbm.joblib")
         torch.save(self.ae.state_dict(), path / "autoencoder.pt")
         torch.save(self.dsad.state_dict(), path / "deepsad.pt")
-        np.savez_compressed(path / "calibration.npz", **{k: c.ref for k, c in self.calib.items()})
+        refs = {k: c.ref for k, c in self.calib.items()}
+        if self.val_ref is not None:     # surprises du bénin de référence : seuils pour d'autres taux
+            refs |= {f"{VAL_PREFIX}{k}": v for k, v in self.val_ref.items()}
+        np.savez_compressed(path / "calibration.npz", **refs)
         cfg = {
             "name": "ZeroDay-AI", "features": self.features, "fusion": self.fusion, "mode": self.mode,
             "target_fpr": self.target_fpr, "threshold": self.threshold,
@@ -232,6 +243,8 @@ class ZeroDayAI:
         m.dsad = m.dsad.to(m.device).eval()
         m.center = torch.tensor(cfg["center"], device=m.device)
         cal = np.load(path / "calibration.npz")
-        m.calib = {k: Calibrator(cal[k]) for k in cal.files}
+        m.calib = {k: Calibrator(cal[k]) for k in cal.files if not k.startswith(VAL_PREFIX)}
+        val = {k[len(VAL_PREFIX):]: cal[k] for k in cal.files if k.startswith(VAL_PREFIX)}
+        m.val_ref = val or None
         m.threshold = cfg["threshold"]
         return m

@@ -1,5 +1,21 @@
 # Historique des versions
 
+## 1.2.0
+
+- Démo web (`zeroday-ai demo`, Streamlit) : analyse d'un fichier pcap, incidents avec profil d'attaque
+  probable, chronologie, explication de chaque alerte, réglage du seuil sur un trafic normal de
+  référence, export CSV. Interface épurée (ni bouton « Deploy », ni liens vers des services externes,
+  ni statistiques d'usage). Deux captures d'exemple tirées de CSE-CIC-IDS2018
+  (`zeroday-ai demo --download-examples`, lecture du zip distant par requêtes HTTP Range).
+- Extraction des flux d'un pcap avec les features de CICFlowMeter-V3, bugs compris (flags du premier
+  paquet seulement et colonnes permutées, premier paquet compté deux fois, fenêtre TCP du dernier
+  paquet retour…), validée à 99,6 % ou plus sur chaque feature contre les flux officiels de 2018
+  (`zeroday-ai flows`).
+- HOIC testé avec contexte depuis les captures brutes : 100 % de détection par un modèle entraîné sans
+  DDoS (0 % sans contexte). `zeroday-ai train --exclude FAMILLE`.
+- Le modèle sauvegarde les surprises du bénin de référence : seuil réglable à d'autres taux de fausses
+  alertes (`threshold_for(..., target_fpr=)`, `expected_fpr`).
+
 ## 1.1.0
 
 - Test inter-réseaux sur CSE-CIC-IDS2018 : modèle entraîné sur CIC-IDS2017, testé sur 2018 sans

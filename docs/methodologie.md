@@ -145,6 +145,12 @@ Avec `--with-ips` et `--context`, le test porte sur la journée du 20/02/2018 et
 `--exclude DDoS` retire en plus le DDoS de l'entraînement, pour un test à la fois zero-day et
 inter-réseaux.
 
+**Captures brutes (pcap)** : `src/zeroday_ai/pcap/flows.py` recalcule les flux d'un pcap avec les
+définitions de CICFlowMeter-V3, y compris ses bugs (voir [docs/demo.md](demo.md)). Il a servi à tester
+HOIC avec contexte à partir des captures brutes de CSE-CIC-IDS2018 ; les flux d'attaque y sont
+identifiés par l'IP des machines attaquantes. `zeroday-ai train --exclude DDoS` produit le modèle sans
+DDoS utilisé pour ce test.
+
 **Baselines** : un Isolation Forest et un autoencodeur seul, entraînés sur le bénin et sur les
 features par flux (`CSV/MachineLearningCVE`). Comme ils ne voient aucune attaque, toutes les attaques
 sont pour eux des zero-days.

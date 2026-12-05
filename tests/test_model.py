@@ -81,3 +81,7 @@ def test_save_load_roundtrip(trained):
     assert loaded.threshold == pytest.approx(model.threshold)
     X = np.vstack([data["b_test"][:100], data["unseen"][:50]])
     np.testing.assert_allclose(loaded.score(X), model.score(X), rtol=1e-5)
+    # Les surprises de référence sont sauvegardées : on retrouve le seuil et on peut en choisir d'autres
+    assert loaded.threshold_for(loaded.fusion, loaded.mode) == pytest.approx(model.threshold)
+    assert loaded.expected_fpr(loaded.threshold) == pytest.approx(model.target_fpr, abs=2e-3)
+    assert loaded.threshold_for(loaded.fusion, loaded.mode, target_fpr=0.001) > loaded.threshold
