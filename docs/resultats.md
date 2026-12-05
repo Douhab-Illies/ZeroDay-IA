@@ -9,15 +9,16 @@ reste entre 0,97 % et 1,03 % dans toutes les configurations.
 
 | Question | Réponse | Section |
 |---|---|---|
-| Détecte-t-il une famille d'attaques jamais vue, sur le réseau où il a appris ? | Oui : 99,6 % des flux, 86,9 % en moyenne par famille. Bot reste à 6 %. | 1 |
+| Détecte-t-il une famille d'attaques jamais vue, sur le réseau où il a appris ? | Oui : 99,7 % des flux, 89,4 % en moyenne par famille. Bot, le plus difficile, passe de 6 % à 27 % grâce au composant de comportement. | 1 |
 | Qu'apportent le contexte et les ports ? | Le contexte est décisif (PortScan, BruteForce). Les ports aidaient surtout par des raccourcis propres au dataset : le modèle final s'en passe. | 2 |
 | Fonctionne-t-il sur un autre réseau (CSE-CIC-IDS2018) ? | Pas tel quel (36 à 61 % de fausses alertes). Après réapprentissage du trafic normal local : 66 % de détection, 88 % hors HOIC et Infiltration. | 6 |
 | Le contexte aide-t-il sur un autre réseau ? | Oui : sur un DDoS jamais vu, 88 % sans contexte, 100 % avec. Mais une seule attaque, bruyante, a pu être testée. | 6 bis |
-| Et HOIC, l'échec du modèle sans contexte ? | Flux recalculés depuis les captures brutes : détecté à 100 % avec contexte, par un modèle qui n'a jamais vu de DDoS (contre 0 % sans contexte). | 6 ter |
+| Et HOIC, l'échec du modèle sans contexte ? | Flux recalculés depuis les captures brutes : détecté à 100 % avec contexte, même à 0,1 % de faux positifs, par un modèle qui n'a jamais vu de DDoS (contre 0 % sans contexte). | 6 ter |
 
 ## 1. Détection zero-day du modèle final
 
-Configuration retenue : contexte oui, ports non, fusion autoencodeur + gradient boosting par somme.
+Configuration retenue : contexte oui, ports non, fusion par somme de trois composants :
+l'autoencodeur, l'autoencodeur de comportement et le gradient boosting.
 Pour chaque famille, le modèle est entraîné **sans aucun exemple de cette famille**.
 
 ![Détection zero-day](figures/zeroday_ai_lofo.png)
@@ -32,43 +33,71 @@ Pour chaque famille, le modèle est entraîné **sans aucun exemple de cette fam
 | PortScan | — | 119 922 | 100 % | 0,9999 |
 | BruteForce | FTP-Patator | 6 878 | 100 % | |
 | | SSH-Patator | 5 098 | 100 % | 1,0000 |
-| WebAttack | Brute Force | 1 507 | 99,9 % | |
+| WebAttack | Brute Force | 1 507 | 100 % | |
 | | XSS | 652 | 100 % | |
-| | SQL Injection | 21 | 90,5 % | 0,9999 |
-| Infiltration | — | 36 | 88,9 % | 0,9840 |
-| Heartbleed | — | 11 | 100 % | 1,0000 |
-| **Bot** | Ares | 1 954 | **6,3 %** | 0,8971 |
-| **Moyenne par famille** | | | **86,9 %** | |
-| **Total pondéré** | | 463 511 | **99,6 %** | |
+| | SQL Injection | 21 | 100 % | 1,0000 |
+| Infiltration | — | 36 | 88,9 % | 0,9925 |
+| Heartbleed | — | 11 | 100 % | 0,9985 |
+| **Bot** | Ares | 1 954 | **26,5 %** | 0,9731 |
+| **Moyenne par famille** | | | **89,4 %** | |
+| **Total pondéré** | | 463 511 | **99,7 %** | |
+
+### Les attaques discrètes : features de persistance et autoencodeur de comportement
+
+Bot (le bot Ares) était à 6,3 %. Ses connexions sont banales une par une ; ce qui le trahit, c'est la
+persistance : chaque machine infectée contacte son serveur toutes les 1 à 2 minutes pendant plus de
+2 heures, avec peu de connexions à chaque fois. Deux changements, mesurés séparément sur le pli Bot :
+
+| Bot jamais vu (1 % de faux positifs) | Détectés | ROC-AUC |
+|---|---|---|
+| Modèle précédent (AE + GBM) | 6,3 % | 0,897 |
+| + features de persistance et de nouveauté, dans l'autoencodeur principal | 8,4 % | 0,923 |
+| + autoencodeur de comportement, avec les 14 features de contexte d'origine | 20,7 % | 0,960 |
+| **+ autoencodeur de comportement, avec les 19 features (final)** | **26,5 %** | **0,973** |
+
+Les nouvelles features seules aident peu : dans un autoencodeur qui reconstruit 87 features, l'écart
+sur 5 d'entre elles se noie. Isolées dans un autoencodeur dédié, elles pèsent pleinement. Les deux
+changements se complètent. Aucune autre famille ne perd de détection, et Heartbleed, Infiltration et
+WebAttack gagnent en ROC-AUC.
+
+Bot reste le point faible : 73 % de ses flux passent sous le seuil. Une partie de ses connexions
+(premières minutes, connexions isolées) n'a pas encore de signature de persistance.
 
 ## 2. Apport de chaque idée
 
-Meilleure fusion (AE + GBM, somme) pour chaque variante de features, toutes évaluées sur les mêmes flux :
+Meilleure fusion pour chaque variante de features, toutes évaluées sur les mêmes flux (AE + GBM
+sans contexte ; AE + comportement + GBM avec contexte) :
 
 | Famille jamais vue | Sans contexte ni ports | Ports seuls | Contexte + ports | **Contexte sans ports (final)** |
 |---|---|---|---|---|
-| DoS | 90,5 % | 96,1 % | 100 % | **100 %** |
-| DDoS | 85,3 % | 95,4 % | 100 % | **100 %** |
-| PortScan | 24,6 % | 24,6 % | 98,6 % | **100 %** |
-| Bot | 2,2 % | 20,7 % | 8,2 % | **6,3 %** |
-| BruteForce | 22,5 % | 82,8 % | 100 % | **100 %** |
-| WebAttack | 91,3 % | 95,9 % | 100 % | **99,8 %** |
-| Infiltration | 69,4 % | 91,7 % | 97,2 % | **88,9 %** |
+| DoS | 90,7 % | 94,8 % | 100 % | **100 %** |
+| DDoS | 67,2 % | 98,5 % | 100 % | **100 %** |
+| PortScan | 48,0 % | 9,7 % | 100 % | **100 %** |
+| Bot | 1,3 % | 15,5 % | 13,1 % | **26,5 %** |
+| BruteForce | 43,2 % | 82,7 % | 100 % | **100 %** |
+| WebAttack | 91,6 % | 96,4 % | 100 % | **100 %** |
+| Infiltration | 83,3 % | 97,2 % | 94,4 % | **88,9 %** |
 | Heartbleed | 100 % | 100 % | 100 % | **100 %** |
-| **Moyenne par famille** | 60,7 % | 75,9 % | 88,0 % | **86,9 %** |
-| **Total pondéré** | 69,9 % | 76,8 % | 99,3 % | **99,6 %** |
+| **Moyenne par famille** | 65,7 % | 74,3 % | 88,4 % | **89,4 %** |
+| **Total pondéré** | 71,6 % | 73,2 % | 99,6 % | **99,7 %** |
+
+**Variabilité** : les deux variantes sans contexte n'utilisent aucune des features ajoutées en 1.3.0,
+et pourtant leurs résultats ont bougé de 2 à 5 points de moyenne par famille entre deux exécutions
+(par famille, jusqu'à 20 points sur PortScan ou DDoS). Sans contexte, le modèle est instable sur les
+familles qu'il détecte mal. Un écart de quelques points entre deux variantes n'est donc pas significatif ;
+les gains du contexte (+24 points) et du composant de comportement sur Bot (+20 points) le sont.
 
 ### Effet du contexte
 
-C'est le facteur décisif : la moyenne par famille passe de 61 % à 87 %. PortScan passe de 25 % à
+C'est le facteur décisif : la moyenne par famille passe de 66 % à 89 %. PortScan passe de 48 % à
 100 %, car une source de scan contacte en médiane 996 ports distincts par minute, contre 4 pour le
-trafic normal. BruteForce passe de 23 % à 100 %.
+trafic normal. BruteForce passe de 43 % à 100 %.
 
 ### Effet des ports
 
-Sans contexte, les catégories de port font gagner 15 points. Avec le contexte, elles n'apportent
-presque plus rien (88,0 % contre 86,9 %), et l'écart se joue surtout sur Infiltration, soit 3 flux
-sur 36. Un test dédié a montré qu'elles agissent en partie comme des raccourcis propres au dataset.
+Sans contexte, les catégories de port font gagner environ 9 points. Avec le contexte, elles
+n'apportent plus rien (88,4 % avec, 89,4 % sans) : elles aident Infiltration (2 flux sur 36) mais
+coûtent la moitié de la détection de Bot. Un test dédié a montré qu'elles agissent en partie comme des raccourcis propres au dataset.
 Avec le gradient boosting seul, sans contexte :
 
 | Famille jamais vue | Avec ports | Sans ports |
@@ -85,14 +114,18 @@ final s'en passe, ce qui devrait mieux généraliser à un autre réseau.
 
 Configuration finale (contexte, sans ports), moyenne par famille :
 
-| AE seul | Deep SAD seul | GBM seul | AE+GBM max | **AE+GBM somme** | AE+DeepSAD somme | Tous max | Tous somme |
+| AE seul | Comportement seul | GBM seul | AE+GBM somme | AE+DeepSAD somme | Tous max | Tous somme | **AE+Comp.+GBM somme** |
 |---|---|---|---|---|---|---|---|
-| 71,8 % | 62,5 % | 80,1 % | 86,0 % | **86,9 %** | 85,6 % | 85,9 % | 86,6 % |
+| 78,7 % | 75,6 % | 79,0 % | 87,2 % | 85,7 % | 86,7 % | 86,9 % | **89,4 %** |
 
-- **Les composants se complètent.** L'autoencodeur seul rate les WebAttacks (4 %), qui ressemblent à
-  du trafic web normal. Le GBM seul rate Infiltration (39 %). Ensemble, ils couvrent les deux.
-- **La somme bat le maximum.** Avec le maximum, chaque composant doit tenir environ 0,5 % de faux
-  positifs, ce qui coûte cher à l'autoencodeur.
+(« Tous » = AE, Deep SAD et GBM ; Deep SAD seul : 65,8 % ; AE+GBM max : 86,8 %.)
+
+- **Les composants se complètent.** L'autoencodeur seul rate la plupart des WebAttacks (42 %), qui
+  ressemblent à du trafic web normal. Le GBM seul rate la moitié d'Infiltration. L'autoencodeur de
+  comportement seul trouve le mieux Bot (29 %), mais rate Heartbleed (9 %), qui ne se voit que dans le
+  contenu des flux. Ensemble, ils couvrent tout.
+- **La somme bat le maximum.** Avec le maximum, chaque composant doit tenir environ 0,3 % de faux
+  positifs, ce qui coûte cher aux autoencodeurs.
 - **Deep SAD n'apporte rien** une fois le GBM présent, et il a été retiré de la fusion finale.
 
 ## 4. Attaques connues (modèle final)
@@ -101,7 +134,7 @@ Modèle entraîné avec toutes les familles et testé sur des flux jamais vus de
 
 | | Prédit normal | Prédit alerte |
 |---|---|---|
-| **Réel bénin** | 446 830 | 4 498 (1,0 %) |
+| **Réel bénin** | 446 975 | 4 507 (1,0 %) |
 | **Réel attaque** | 1 | 92 876 (100 %) |
 
 Précision des alertes : 95,4 %. ROC-AUC : 1,0000.
@@ -114,7 +147,7 @@ Précision des alertes : 95,4 %. ROC-AUC : 1,0000.
 |---|---|---|---|
 | Isolation Forest | 0,903 | 1,2 % | 53,9 % |
 | Autoencodeur | 0,977 | 56,3 % | 98,3 % |
-| **ZeroDay-AI** (zero-day, total pondéré) | — | **99,6 %** | — |
+| **ZeroDay-AI** (zero-day, total pondéré) | — | **99,7 %** | — |
 
 Les baselines ne voient aucune attaque à l'entraînement. Leur détection est donc directement
 comparable au total zero-day de ZeroDay-AI, même si elles utilisent l'autre version du dataset
@@ -205,9 +238,12 @@ Configuration du modèle final : AE + GBM, somme, sans ports.
 
 | Scénario (1 % de faux positifs) | Sans contexte | **Avec contexte** |
 |---|---|---|
-| Sans adaptation | 24 % de faux positifs ⚠ | 73 % de faux positifs ⚠ |
+| Sans adaptation | 24 % de faux positifs ⚠ | 79 % de faux positifs ⚠ |
 | Seuil recalibré sur du bénin 2018 | 50,2 % (AUC 0,942) | **99,9 %** (AUC 1,000) |
-| AE réentraîné sur du bénin 2018 | 88,4 % (AUC 0,982) | **100,0 %** (AUC 1,000) |
+| Autoencodeurs réentraînés sur du bénin 2018 | 88,4 % (AUC 0,982) | **100,0 %** (AUC 1,000) |
+
+Avec contexte, la fusion est celle du modèle final (AE + comportement + GBM). L'autoencodeur de
+comportement seul, recalibré, détecte déjà 99,9 % de LOIC-HTTP.
 
 Avec DDoS dans l'entraînement 2017, on obtient le même 99,9 % / 100 % avec contexte, contre
 68,0 % / 93,1 % sans.
@@ -224,7 +260,7 @@ Avec DDoS dans l'entraînement 2017, on obtient le même 99,9 % / 100 % avec con
   adresse (6 435 flux par minute et par source, en médiane). En 2018, il est réparti sur 10 machines
   (924 flux par minute et par source), mais la victime reçoit 9 208 flux par minute, contre 34 en
   médiane pour le trafic normal. Les features par destination le trahissent.
-- **Sans adaptation, le modèle reste inutilisable** (73 % de faux positifs) : le réseau de 2018 est
+- **Sans adaptation, le modèle reste inutilisable** (79 % de faux positifs) : le réseau de 2018 est
   beaucoup plus grand (31 000 adresses sources dans la journée), et les comptages de contexte du trafic
   normal y sont différents. Recalibrer le seuil sur du trafic normal local suffit à corriger.
 - **L'autoencodeur de 2017 seul, recalibré, détecte 0 %** (AUC 0,53) : tout le trafic de 2018 lui
@@ -232,8 +268,7 @@ Avec DDoS dans l'entraînement 2017, on obtient le même 99,9 % / 100 % avec con
 
 **Limites** : une seule attaque, et une attaque bruyante. LOIC-HTTP inonde un serveur : c'est le cas
 le plus favorable pour des features de volume. Ce résultat ne dit rien des attaques discrètes (Bot,
-Infiltration), ni de HOIC, dont la journée n'a pas d'IP. Pour HOIC, il faudrait extraire les flux des
-captures brutes (.pcap) du 21/02/2018 avec CICFlowMeter.
+Infiltration). HOIC, dont la journée n'a pas d'IP, est testé depuis les captures brutes (section 6 ter).
 
 ## 6 ter. HOIC avec contexte, depuis les captures brutes
 
@@ -247,9 +282,9 @@ Seuil réglé sur le trafic normal de 2018 (1 million de flux bénins du 20/02, 
 
 | Modèle (contexte, sans ports) | Faux positifs mesurés | HOIC détecté | ROC-AUC |
 |---|---|---|---|
-| Final (toutes les familles de 2017) | 1,0 % | 99,9 % | 1,000 |
+| Final (toutes les familles de 2017) | 1,0 % | 100 % | 1,000 |
 | **Entraîné sans aucun DDoS** | 1,0 % | **100 %** | 1,000 |
-| Entraîné sans aucun DDoS, seuil à 0,1 % | 0,09 % | 99,9 % | |
+| Entraîné sans aucun DDoS, seuil à 0,1 % | 0,11 % | **100 %** | |
 
 Pour mémoire, sans contexte (section 6), HOIC était détecté à **0 %**.
 
@@ -259,24 +294,28 @@ Pour mémoire, sans contexte (section 6), HOIC était détecté à **0 %**.
 - **C'est une vraie détection zero-day sur un nouveau réseau** : le modèle sans DDoS n'a vu, en
   attaques volumétriques, que les DoS de 2017 (une seule source). Il ne connaît ni HOIC, ni le réseau
   de 2018 ; seul le seuil vient du trafic normal de 2018.
+- **C'est l'autoencodeur de comportement qui porte la détection** dans le modèle sans DDoS : surprise
+  médiane de 5,4 (le maximum possible), contre 2,4 pour le gradient boosting et 1,2 pour
+  l'autoencodeur principal. Il n'a jamais vu d'attaque : il sait seulement qu'aucune machine normale
+  ne reçoit 40 000 connexions par minute.
 - **Réserve** : le contexte de HOIC est calculé sur la capture du serveur visé, celui du bénin de
   référence sur les flux de tout le réseau (CSV officiel). Les comptages vers la cible, qui portent la
   détection, sont les mêmes dans les deux cas ; les comptages par source peuvent être sous-estimés dans
   la capture.
 
 Même démarche sur la force brute SSH du 14/02 (capture du serveur visé, 1 761 connexions d'attaque) :
-99,9 % détectées au seuil de 2017.
+99,7 % détectées au seuil de 2017.
 
 ## 7. Ce qui reste difficile
 
-- **Bot dans 2017 (6 %)** : le bot Ares contacte son serveur de commande avec peu de connexions,
-  espacées, sans signature de volume. Sa ROC-AUC de 0,90 montre que le signal existe, mais il n'est pas
-  assez fort à 1 % de faux positifs. Piste : des features sur la régularité des connexions.
+- **Bot dans 2017 (27 %)** : les features de persistance et l'autoencodeur de comportement l'ont fait
+  passer de 6 % à 27 % (ROC-AUC 0,97), mais la plupart de ses flux restent sous le seuil. Pistes :
+  des timestamps à la seconde (ceux de CIC-IDS2017 sont à la minute) pour mesurer la périodicité
+  exacte, et un modèle de séquences sur l'historique de chaque machine.
 - **Changement de réseau** : sans adaptation, le modèle est inutilisable sur un nouveau réseau. Il faut
   au minimum réentraîner l'autoencodeur sur le trafic normal local. Piste : adapter aussi le gradient
   boosting (adaptation de domaine) et entraîner sur plusieurs réseaux à la fois.
 - **Attaques volumétriques discrètes par flux** (HOIC) : résolues par les features de contexte (0 %
-  sans, 100 % avec, sections 6 bis et 6 ter). Le contexte ne dit rien, en revanche, des attaques à
-  faible volume (Bot, Infiltration).
+  sans, 100 % avec, sections 6 bis et 6 ter).
 
 Voir aussi les [biais connus](methodologie.md#7-biais-et-limites-connus).

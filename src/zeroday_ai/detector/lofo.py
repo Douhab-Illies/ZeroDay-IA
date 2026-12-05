@@ -32,6 +32,8 @@ VARIANTS = {
     "AE+DeepSAD somme": (["autoencoder", "deepsad"], "sum"),
     "Tous max": (["autoencoder", "deepsad", "gbm"], "max"),
     "Tous somme": (["autoencoder", "deepsad", "gbm"], "sum"),
+    "Comportement": (["behavior"], "max"),
+    "AE+Comp.+GBM somme": (["autoencoder", "behavior", "gbm"], "sum"),
 }
 
 
@@ -59,6 +61,9 @@ def main():
     print(f"{len(feats)} features | bénin train {len(b_tr):,} / val {len(b_va):,} / test {len(b_te):,}")
 
     model = ZeroDayAI(feats)
+    if not model.beh_idx:          # sans contexte : pas de composant comportement
+        for name in [n for n, (c, _) in VARIANTS.items() if "behavior" in c]:
+            del VARIANTS[name]
     print("\n== Autoencodeur (bénin seul, commun à tous les plis) ==")
     model.fit_unsupervised(X[b_tr], X[b_va], epochs=ae_epochs)
 

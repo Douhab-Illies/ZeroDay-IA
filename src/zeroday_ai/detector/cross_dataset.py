@@ -67,7 +67,7 @@ def load_2018(features, max_benign, with_ips=False, seed=SEED):
 
 
 class AdaptedAE:
-    """Autoencodeur réentraîné sur le bénin de 2018, combiné au gradient boosting de 2017.
+    """Autoencodeurs réentraînés sur le bénin de 2018, combinés au gradient boosting de 2017.
 
     Expose la même interface que ZeroDayAI (surprisals, fuse, threshold_for) pour evaluate().
     Les deux modèles sont calibrés sur le même lot de bénin, découpé de la même façon (même graine) :
@@ -78,11 +78,14 @@ class AdaptedAE:
 
     def __init__(self, ae_model, gbm_model, target_fpr):
         self.ae_model, self.gbm_model, self.target_fpr = ae_model, gbm_model, target_fpr
-        self.val_ref = {"autoencoder": ae_model.val_ref["autoencoder"], "gbm": gbm_model.val_ref["gbm"]}
+        self.val_ref = {**self._unsup(ae_model.val_ref), "gbm": gbm_model.val_ref["gbm"]}
+
+    @staticmethod
+    def _unsup(S):
+        return {k: v for k, v in S.items() if k in ("autoencoder", "behavior")}
 
     def surprisals(self, X):
-        return {"autoencoder": self.ae_model.surprisals(X)["autoencoder"],
-                "gbm": self.gbm_model.surprisals(X)["gbm"]}
+        return {**self._unsup(self.ae_model.surprisals(X)), "gbm": self.gbm_model.surprisals(X)["gbm"]}
 
     def threshold_for(self, comps, mode="sum"):
         return float(np.quantile(self.fuse(self.val_ref, comps, mode), 1 - self.target_fpr))
@@ -168,6 +171,9 @@ def main():
     t0 = time.time()
     args.with_ips |= args.context
     tag = output_tag(args.context, not args.no_ports, args.with_ips, args.exclude)
+    if args.context:                # composant comportement : seulement avec les features de contexte
+        VARIANTS["Comportement"] = (["behavior"], "max")
+        VARIANTS["AE+Comp.+GBM somme"] = (["autoencoder", "behavior", "gbm"], "sum")
     if args.replot:
         plot(RESULTS / f"cross_dataset{tag}.json")
         return
@@ -219,10 +225,11 @@ def main():
     print(det.to_string(float_format="{:.1%}".format))
     print("\nFaux positifs sur le bénin 2018 :")
     print(fpr.to_string(float_format="{:.2%}".format))
-    lab_tab = res[(res.level == "Label") & (res.variant == "AE+GBM somme")].pivot_table(
+    main_variant = list(VARIANTS)[-1]
+    lab_tab = res[(res.level == "Label") & (res.variant == main_variant)].pivot_table(
         index=["attack"], columns="scenario", values="detection_rate").reindex(columns=list(SCENARIOS))
     lab_tab.insert(0, "flux", res[res.level == "Label"].groupby("attack").n.first())
-    print("\nAE+GBM somme, par type d'attaque :")
+    print(f"\n{main_variant}, par type d'attaque :")
     print(lab_tab.sort_values("flux", ascending=False).to_string(
         formatters={"flux": "{:,}".format, **{s: "{:.1%}".format for s in SCENARIOS}}))
 

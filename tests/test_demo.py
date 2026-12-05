@@ -23,6 +23,9 @@ def ctx(**kw):
     (ctx(dst_flows=9000, pair_flows=900), 80, 10, "Déni de service distribué (DDoS)"),
     (ctx(dst_flows=9000, pair_flows=900), 80, 1, "Déni de service (DoS)"),
     (ctx(dst_flows=9000, pair_flows=1), 445, 10, "Anomalie"),          # sonde isolée vers une cible attaquée
+    (pd.concat([ctx(), pd.Series({"ctx_pair_minutes_60m": 45, "ctx_pair_regularity_60m": 0.8,
+                                  "ctx_pair_flows_60m": 180})]),
+     8080, 1, "Communication de bot possible"),
     (ctx(), 443, 1, "Attaque web possible"),
     (ctx(), 5353, 1, "Anomalie"),
 ])
@@ -93,6 +96,23 @@ def test_app_runs_on_a_capture(tmp_path, monkeypatch):
     assert not at.exception
     at.sidebar.selectbox[0].select("scan.pcap").run()
     assert not at.exception
-    metrics = {m.label: m.value for m in at.metric}
-    assert metrics["Connexions"] == "399"
-    assert "Scan de ports" in " ".join(e.value for e in at.error)
+    page = " ".join(str(getattr(e, "value", "")) for e in at.main)
+    assert "Connexions" in page and ">399<" in page
+    assert "Scan de ports" in page
+
+
+@pytest.mark.skipif(not (MODELS / "ZeroDay-AI" / "config.json").exists(), reason="modèle entraîné absent")
+def test_app_explains_unreadable_file(tmp_path, monkeypatch):
+    pytest.importorskip("streamlit")
+    from streamlit.testing.v1 import AppTest
+
+    demo = tmp_path / "demo"
+    demo.mkdir()
+    (demo / "abime.pcap").write_bytes(b"ceci n'est pas une capture" * 4)
+    monkeypatch.setenv("ZERODAY_DEMO_DIR", str(demo))
+    at = AppTest.from_file(importlib.util.find_spec("zeroday_ai.demo.app").origin, default_timeout=120)
+    at.run()
+    at.sidebar.selectbox[0].select("abime.pcap").run()
+    assert not at.exception
+    page = " ".join(str(getattr(e, "value", "")) for e in at.main)
+    assert "Fichier illisible" in page

@@ -5,8 +5,9 @@
 Un zero-day est une attaque qu'on n'a jamais vue. Il n'existe donc aucun exemple étiqueté pour
 apprendre à la reconnaître. ZeroDay-AI combine deux idées :
 
-1. **Apprendre le normal** : un autoencodeur entraîné uniquement sur du trafic bénin signale tout ce
-   qui s'en écarte, quelle que soit l'attaque.
+1. **Apprendre le normal** : deux autoencodeurs entraînés uniquement sur du trafic bénin signalent
+   tout ce qui s'en écarte, quelle que soit l'attaque. L'un regarde chaque connexion, l'autre le
+   comportement de la machine autour.
 2. **Généraliser à partir des attaques connues** : un classifieur entraîné sur les attaques déjà
    observées reconnaît les comportements malveillants qu'elles partagent avec les nouvelles (volume
    anormal, balayage de ports, etc.).
@@ -39,11 +40,11 @@ applique le même nettoyage. Pour le modèle avec contexte, la version officiell
 `CSV/CSE-CIC-IDS2018-officiel/`) est utilisée : seule sa journée du 20/02/2018 a les IP. L'heure y est
 aussi notée sur 12 h sans AM/PM et reçoit la même correction.
 
-Répartition après nettoyage (dataset avec contexte, 2 717 176 flux) :
+Répartition après nettoyage (dataset avec contexte, 2 717 797 flux) :
 
 | Famille | Types d'attaques | Flux |
 |---|---|---|
-| BENIGN | — | 2 253 665 |
+| BENIGN | — | 2 254 286 |
 | DoS | Hulk, GoldenEye, slowloris, Slowhttptest | 199 409 |
 | DDoS | LOIC | 128 023 |
 | PortScan | — | 119 922 |
@@ -65,7 +66,7 @@ Ce dataset a des défauts connus, tous corrigés :
 | 288 602 lignes vides dans le CSV du jeudi matin (TrafficLabelling) | supprimées |
 | 2 867 lignes avec `Inf` ou `NaN` (`Flow Bytes/s`, `Flow Packets/s`) | supprimées |
 | 2 925 lignes avec des valeurs négatives impossibles (débordements de CICFlowMeter) | ramenées à 0. Seul le `-1` de `Init_Win_bytes_*`, qui veut dire « non disponible », est conservé. |
-| 110 700 doublons exacts | supprimés |
+| 110 079 doublons exacts (dataset avec contexte) | supprimés |
 | 8 colonnes constantes | supprimées |
 | Heure notée sur 12 h sans AM/PM (« 1:30 » = 13 h 30) | +12 h aux heures inférieures à 8 h (heures de bureau) |
 
@@ -79,7 +80,7 @@ Il peut être remplacé par 10 catégories (http, https, ssh, ftp…). **Le mod�
 pas** : ces catégories aidaient surtout par des raccourcis propres à ce dataset (voir
 [résultats](resultats.md#effet-des-ports)).
 
-**Features de contexte (14, `src/zeroday_ai/context.py`)** : un flux de scan ou de bot paraît banal tout seul.
+**Features de contexte (19, `src/zeroday_ai/context.py`)** : un flux de scan ou de bot paraît banal tout seul.
 Ce qui le trahit, c'est le comportement de la machine autour. Pour des fenêtres de 1 et 5 minutes :
 
 | Feature | Ce qu'elle mesure | Attaque visée |
@@ -92,6 +93,22 @@ Ce qui le trahit, c'est le comportement de la machine autour. Pour des fenêtres
 | `ctx_pair_flows` | flux entre la paire source → destination | brute force |
 | `ctx_pair_dports` | ports distincts de la paire | scan d'un hôte |
 
+Cinq features de plus visent les attaques discrètes, qui ne font pas de volume :
+
+| Feature | Ce qu'elle mesure | Attaque visée |
+|---|---|---|
+| `ctx_pair_flows_60m` | flux de la paire sur 1 h | persistance |
+| `ctx_pair_minutes_60m` | minutes où la paire est active, sur 1 h | persistance |
+| `ctx_pair_regularity_60m` | 1 / (1 + coefficient de variation des écarts entre minutes actives) | balise de bot |
+| `ctx_new_pair` | première connexion de la source vers cette destination | machine compromise |
+| `ctx_src_new_dsts_60m` | destinations contactées pour la première fois par la source, sur 1 h | machine compromise |
+
+Le bot Ares de 2017 contacte son serveur toutes les 1 à 2 minutes pendant plus de 2 heures, avec
+environ 4 connexions par minute active, contre 17 en médiane pour les paires normales. Les timestamps
+de CIC-IDS2017 étant à la minute, la régularité se mesure entre minutes actives. Les features de
+nouveauté ne sont calculées qu'après 1 h d'historique (0 avant) : sinon tout le début d'une capture
+paraîtrait nouveau.
+
 Les IP elles-mêmes ne sont jamais données au modèle : elles sont propres au réseau du dataset.
 
 **Transformation** : log signé (`sign(x)·log(1+|x|)`, car les distributions ont des queues très
@@ -101,9 +118,16 @@ lourdes), puis standardisation apprise sur le bénin d'entraînement, puis écr�
 
 | Composant | Entraîné sur | Rôle | Dans le modèle final |
 |---|---|---|---|
-| Autoencodeur (82 → 128 → 64 → 16 → 64 → 128 → 82) | bénin seul | erreur de reconstruction = écart au normal | oui |
+| Autoencodeur (87 → 128 → 64 → 16 → 64 → 128 → 87) | bénin seul | erreur de reconstruction = écart au normal | oui |
+| Autoencodeur de comportement (19 → 128 → 64 → 16 → 64 → 128 → 19) | bénin seul, features de contexte seules | écart au comportement normal | oui |
 | Gradient boosting (HistGradientBoosting, classes équilibrées) | bénin + attaques connues | probabilité d'attaque | oui |
 | Deep SAD ([Ruff et al., ICLR 2020](https://arxiv.org/abs/1906.02694)) | bénin + attaques connues | distance au centre d'une hypersphère | évalué, non retenu |
+
+**Pourquoi un second autoencodeur** : dans l'autoencodeur principal, un écart sur quelques features
+de contexte se noie dans l'erreur de reconstruction des 68 features par flux. Le bot Ares en est
+l'exemple : ses features de persistance sont nettement anormales, mais ses connexions, prises une par
+une, sont banales. Avec un autoencodeur dédié au comportement, Bot passe de 8 % à 27 % de détection
+zero-day ; avec les seules 14 features de contexte d'origine, il plafonne à 21 %.
 
 Les attaques connues sont limitées à 20 000 exemples par type, pour que DoS Hulk n'écrase pas les
 attaques rares.
@@ -157,14 +181,18 @@ sont pour eux des zero-days.
 
 ## 7. Biais et limites connus
 
-- **Sélection sur le test** : la fusion retenue (AE + GBM, somme) a été choisie sur les résultats du
-  leave-one-family-out, ce qui rend ces chiffres légèrement optimistes.
+- **Sélection sur le test** : la fusion retenue (AE + comportement + GBM, somme) et les features de
+  persistance ont été choisies en regardant les résultats du leave-one-family-out, Bot en particulier,
+  ce qui rend ces chiffres légèrement optimistes.
 - **Découpage aléatoire** : le bénin d'entraînement et de test vient des mêmes jours. Un découpage par
   jour serait plus strict.
 - **Fenêtres complètes** : les features de contexte comptent toute la minute, y compris les flux qui
   suivent. En temps réel, il faudrait attendre la fin de la fenêtre, soit jusqu'à une minute de délai.
 - **Familles minuscules** : Infiltration (36 flux) et Heartbleed (11 flux) donnent des pourcentages
   peu fiables.
+- **Variabilité d'un entraînement à l'autre** : une seule exécution par configuration. Les variantes
+  sans contexte ont varié de 2 à 5 points de moyenne par famille entre deux exécutions ; seuls des
+  écarts plus grands sont à interpréter.
 - **Changement de réseau** : le test sur CSE-CIC-IDS2018 montre que le modèle doit au minimum
   réapprendre le trafic normal du nouveau réseau, ou au moins recalibrer son seuil. Le modèle avec
   contexte n'a pu être testé que sur une journée et une attaque de 2018 (la seule avec les IP).

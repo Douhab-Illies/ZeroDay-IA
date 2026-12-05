@@ -20,30 +20,36 @@ un exemple : `http://localhost:8501/?exemple=ddos_hoic_2018-02-21.pcap`.
 | Exemple | Contenu | Résultat |
 |---|---|---|
 | `ddos_hoic_2018-02-21.pcap` (60 Mo) | serveur web, 3 min normales puis DDoS HOIC par 10 machines | 100 % des connexions d'attaque détectées, profil « DDoS » |
-| `ssh_bruteforce_2018-02-14.pcap` (14 Mo) | serveur, 4 min normales puis force brute SSH | 99,9 % détectées, profil « Force brute SSH » |
+| `ssh_bruteforce_2018-02-14.pcap` (14 Mo) | serveur, 4 min normales puis force brute SSH | 99,7 % détectées, profil « Force brute SSH » |
 
 Les exemples sont des extraits des captures brutes de CSE-CIC-IDS2018, en accès libre sur AWS.
 `zeroday-ai demo --download-examples` lit le zip du jour à distance (requêtes HTTP Range) et ne
 télécharge que le début de la capture, jusqu'à la fin de la fenêtre gardée (environ 1 min pour
 l'exemple HOIC, 7 min pour l'exemple SSH, dont l'attaque se trouve plus loin dans la capture).
 
-L'interface est volontairement épurée : `zeroday-ai demo` lance Streamlit sans bouton « Deploy », sans
-options de développement, sans liens externes dans les erreurs ni statistiques d'usage envoyées.
+L'interface est volontairement sobre : thème clair, une seule couleur d'accent, filets de 1 px plutôt
+que des cartes, chiffres alignés, icônes au trait (Lucide). `zeroday-ai demo` lance Streamlit sans
+bouton « Deploy », sans options de développement, sans liens externes ni statistiques d'usage
+envoyées. Le style est dans `src/zeroday_ai/demo/ui.py`.
 
 ## Ce que montre l'application
 
-1. **Vue d'ensemble** : paquets, connexions, connexions en alerte, incidents.
-2. **Attaques détectées** : les incidents regroupés par profil.
+1. **Vue d'ensemble** : période, paquets, connexions, connexions en alerte, incidents.
+2. **Attaques détectées** : une ligne par profil, avec les machines visées et la période.
 3. **Chronologie** : connexions normales et en alerte, minute par minute (échelle logarithmique).
 4. **Incidents** : une ligne par source qui vise une machine, avec le profil, la période, la part
    des connexions de cette paire en alerte et la raison.
-5. **Pourquoi cette alerte ?** : les caractéristiques de l'incident qui s'écartent le plus du trafic
-   normal, comparées à leur valeur habituelle, et la surprise de chaque composant du modèle.
+5. **Détail d'un incident** : les caractéristiques qui s'écartent le plus du trafic normal,
+   comparées à leur valeur habituelle, et la surprise de chaque composant du modèle.
 6. **Export** des connexions notées en CSV.
+
+Sans fichier, la page explique la démarche et propose les exemples. Pendant l'analyse, un squelette
+de la page s'affiche ; un fichier illisible donne un message qui dit quoi vérifier.
 
 **Le modèle ne nomme pas les attaques** : il signale des connexions anormales, ce qui lui permet de
 détecter des attaques jamais vues. Le profil affiché (scan de ports, balayage du réseau, force brute,
-DoS, DDoS, attaque web possible, anomalie) est déduit de règles simples sur les features de contexte
+DoS, DDoS, communication de bot possible, attaque web possible, anomalie) est déduit de règles simples
+sur les features de contexte
 (`src/zeroday_ai/demo/analysis.py`).
 
 **Sensibilité** : taux de fausses alertes visé, 0,1 %, 1 % ou 5 %. Il est mesuré sur le trafic normal

@@ -1,5 +1,15 @@
 # Historique des versions
 
+## 1.3.0
+
+- Détection des attaques discrètes : 5 features de contexte de plus (persistance d'une paire sur 1 h,
+  régularité de ses contacts, destinations nouvelles) et un second autoencodeur dédié aux features de
+  comportement, ajouté à la fusion. Détection zero-day de Bot : 6,3 % -> 26,5 % ; moyenne par famille :
+  86,9 % -> 89,4 % ; total : 99,6 % -> 99,7 %. HOIC (captures brutes de 2018) : 100 % même à 0,1 % de
+  fausses alertes, porté par l'autoencodeur de comportement.
+- Démo : nouvelle interface, claire et sobre (thème, typographie, filets plutôt que cartes, icônes
+  Lucide, états vide, chargement et erreur), profil « communication de bot possible ».
+
 ## 1.2.0
 
 - Démo web (`zeroday-ai demo`, Streamlit) : analyse d'un fichier pcap, incidents avec profil d'attaque

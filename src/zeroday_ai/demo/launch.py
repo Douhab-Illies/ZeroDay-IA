@@ -3,6 +3,16 @@ import argparse
 import sys
 from pathlib import Path
 
+# Thème clair et sobre : une seule couleur d'accent (#0F172A), filets de 1 px
+THEME = ["--theme.base", "light", "--theme.primaryColor", "#0F172A", "--theme.backgroundColor", "#FAFAFA",
+         "--theme.secondaryBackgroundColor", "#F4F4F5", "--theme.textColor", "#18181B",
+         "--theme.borderColor", "#E4E4E7", "--theme.dataframeBorderColor", "#E4E4E7",
+         "--theme.dataframeHeaderBackgroundColor", "#F4F4F5", "--theme.baseRadius", "6px",
+         "--theme.showWidgetBorder", "true", "--theme.showSidebarBorder", "true",
+         "--theme.font", "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+         "--theme.headingFontWeights", "600", "--theme.linkColor", "#0F172A",
+         "--theme.sidebar.backgroundColor", "#F4F4F5"]
+
 
 def main():
     p = argparse.ArgumentParser(description="Lance la démo web : analyse d'un fichier pcap.")
@@ -27,7 +37,8 @@ def main():
                 "--server.maxUploadSize", str(args.max_upload_mb),
                 "--browser.gatherUsageStats", "false", "--server.showEmailPrompt", "false",
                 # interface épurée : ni bouton « Deploy », ni options de développement, ni liens externes
-                "--client.toolbarMode", "viewer", "--client.showErrorLinks", "false"]
+                "--client.toolbarMode", "viewer", "--client.showErrorLinks", "false",
+                *THEME]
     if args.headless:
         sys.argv += ["--server.headless", "true"]
     sys.exit(stcli.main())

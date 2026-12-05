@@ -30,6 +30,11 @@ FEATURE_LABELS = {
     "ctx_dst_srcs_5m": "sources différentes visant la destination en 5 min",
     "ctx_pair_flows_5m": "connexions de la source vers cette destination en 5 min",
     "ctx_pair_dports_5m": "ports de cette destination visés par la source en 5 min",
+    "ctx_pair_flows_60m": "connexions de la source vers cette destination en 1 h",
+    "ctx_pair_minutes_60m": "minutes actives de la paire sur 1 h",
+    "ctx_pair_regularity_60m": "régularité des contacts de la paire (0 à 1)",
+    "ctx_new_pair": "première connexion vers cette destination",
+    "ctx_src_new_dsts_60m": "nouvelles destinations de la source en 1 h",
     "Flow Duration": "durée de la connexion (µs)",
     "Total Fwd Packets": "paquets envoyés",
     "Total Backward Packets": "paquets reçus en réponse",
@@ -103,6 +108,12 @@ def attack_profile(c: pd.Series, dport: int, n_sources_on_dst: int) -> tuple[str
                 f"{n_sources_on_dst} sources en alerte")
     if c["ctx_pair_flows_1m"] >= 200:
         return "Déni de service (DoS)", f"{c['ctx_pair_flows_1m']:.0f} connexions par minute vers la cible"
+    # contacts réguliers et peu volumineux, pendant longtemps : balise d'un bot vers son serveur
+    minutes = c.get("ctx_pair_minutes_60m", 0)
+    if minutes >= 20 and c.get("ctx_pair_regularity_60m", 0) >= 0.6 \
+            and c.get("ctx_pair_flows_60m", 0) <= 10 * minutes:
+        return ("Communication de bot possible",
+                f"contacts réguliers pendant {minutes:.0f} minutes sur l'heure, peu de données à chaque fois")
     if dport in WEB_PORTS:
         return "Attaque web possible", "trafic web au comportement inhabituel"
     return "Anomalie", "comportement éloigné du trafic normal, sans profil connu"

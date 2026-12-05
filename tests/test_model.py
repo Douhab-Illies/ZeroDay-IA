@@ -70,7 +70,7 @@ def test_detects_unseen_attacks(trained):
     model, data, _ = trained
     alert, _, S = model.predict(data["unseen"])
     assert alert.mean() > 0.9
-    assert set(S) == {"autoencoder", "deepsad", "gbm"}
+    assert set(S) == {"autoencoder", "deepsad", "gbm"}     # pas de features ctx_* : pas de « behavior »
 
 
 def test_save_load_roundtrip(trained):
@@ -85,3 +85,34 @@ def test_save_load_roundtrip(trained):
     assert loaded.threshold_for(loaded.fusion, loaded.mode) == pytest.approx(model.threshold)
     assert loaded.expected_fpr(loaded.threshold) == pytest.approx(model.target_fpr, abs=2e-3)
     assert loaded.threshold_for(loaded.fusion, loaded.mode, target_fpr=0.001) > loaded.threshold
+
+
+def test_behavior_component(tmp_path):
+    """Les features ctx_* ont leur propre autoencodeur, sauvegardé et rechargé avec le modèle."""
+    rng = np.random.default_rng(1)
+    mixing = rng.normal(0, 1, (4, 40))
+
+    def benign(n):
+        return (rng.normal(0, 1, (n, 4)) @ mixing + rng.normal(0, 0.1, (n, 40))).astype(np.float32)
+
+    names = [f"ctx_f{i}" if i < 6 else f"f{i}" for i in range(40)]
+    model = ZeroDayAI(names, fusion=["autoencoder", "behavior"], mode="sum", device=torch.device("cpu"),
+                      log=lambda *_: None)
+    assert model.beh_idx == list(range(6))
+    b_train, b_val = benign(3000), benign(20_000)
+    model.fit_unsupervised(b_train, b_val, epochs=15, bs=128)
+    model.fit_supervised(b_train, benign(200) + 8, epochs=1, bs=256, attack_bs=64, gbm_benign=2000)
+    model.calibrate(b_val)
+    discreet = benign(300)
+    discreet[:, :2] += 3                               # comportement anormal, flux ordinaires
+    S = model.surprisals(discreet)
+    assert set(S) == {"autoencoder", "behavior", "deepsad", "gbm"}
+    assert np.median(S["behavior"]) > 2                # au-delà de 99 % du bénin
+    model.save(tmp_path)
+    loaded = ZeroDayAI.load(tmp_path, device=torch.device("cpu"))
+    np.testing.assert_allclose(loaded.score(discreet), model.score(discreet), rtol=1e-5)
+
+
+def test_default_fusion_without_context_features():
+    assert ZeroDayAI(["f0", "f1"]).fusion == ["autoencoder", "deepsad", "gbm"]
+    assert "behavior" in ZeroDayAI(["f0", "ctx_f1"]).fusion

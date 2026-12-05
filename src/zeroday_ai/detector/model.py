@@ -1,7 +1,11 @@
 """ZeroDay-AI : détecteur hybride d'attaques réseau, conçu pour les attaques jamais vues.
 
-Trois composants disponibles :
+Composants disponibles :
   - autoencoder : appris sur le bénin seul ; détecte tout écart au trafic normal (non supervisé).
+  - behavior    : un second autoencodeur, sur les seules features de comportement (ctx_*). Dans
+                  l'autoencodeur principal, un écart sur quelques features de contexte se noie dans
+                  l'erreur de reconstruction des ~70 features par flux ; isolées, elles pèsent
+                  pleinement. C'est ce qui trahit les attaques discrètes (bot, infiltration).
   - deepsad     : Deep SAD (Ruff et al., 2020) ; une hypersphère autour du bénin, les attaques
                   connues sont repoussées loin du centre. Évalué, mais non retenu dans la fusion
                   finale (il n'apporte rien une fois le gradient boosting présent).
@@ -26,7 +30,8 @@ from torch import nn
 from zeroday_ai.common import SEED, make_transformer, pick_device
 from zeroday_ai.models.autoencoder import AutoEncoder
 
-COMPONENTS = ("autoencoder", "deepsad", "gbm")
+COMPONENTS = ("autoencoder", "behavior", "deepsad", "gbm")
+BEHAVIOR_PREFIX = "ctx_"
 AE_ARCH = dict(hidden=(128, 64), latent=16)
 
 
@@ -71,6 +76,10 @@ class ZeroDayAI:
         self.device = device or pick_device()
         self.log = log
         self.tf = self.ae = self.dsad = self.center = self.gbm = None
+        self.tf_beh = self.ae_beh = None
+        self.beh_idx = [i for i, f in enumerate(self.features) if f.startswith(BEHAVIOR_PREFIX)]
+        if not self.beh_idx:                  # sans features de contexte, pas de composant comportement
+            self.fusion = [c for c in self.fusion if c != "behavior"]
         self.calib, self.val_ref, self.threshold = {}, None, None
 
     # ------------------------------------------------------------------ utilitaires
@@ -83,11 +92,20 @@ class ZeroDayAI:
         return torch.cat([((self.dsad(b) - self.center) ** 2).sum(1) for b in t.split(bs)])
 
     # ------------------------------------------------------------------ entraînement
+    def _t_beh(self, X):
+        return torch.from_numpy(self.tf_beh.transform(X[:, self.beh_idx])).to(self.device)
+
     def fit_unsupervised(self, Xb, Xb_val, epochs=60, bs=1024, lr=1e-3, patience=6):
-        """Transformation des features + autoencodeur, sur le bénin uniquement."""
-        torch.manual_seed(SEED)
+        """Transformation des features + autoencodeurs (complet et comportement), sur le bénin uniquement."""
         self.tf = make_transformer().fit(Xb)
-        tr, va = self._t(Xb), self._t(Xb_val)
+        self.ae = self._train_ae(self._t(Xb), self._t(Xb_val), "AE", epochs, bs, lr, patience)
+        if self.beh_idx:
+            self.tf_beh = make_transformer().fit(Xb[:, self.beh_idx])
+            self.ae_beh = self._train_ae(self._t_beh(Xb), self._t_beh(Xb_val), "AE comportement",
+                                         epochs, bs, lr, patience)
+
+    def _train_ae(self, tr, va, name, epochs, bs, lr, patience):
+        torch.manual_seed(SEED)
         ae = AutoEncoder(tr.shape[1], **AE_ARCH).to(self.device)
         opt = torch.optim.Adam(ae.parameters(), lr=lr)
         sched = torch.optim.lr_scheduler.ReduceLROnPlateau(opt, factor=0.5, patience=2)
@@ -111,11 +129,11 @@ class ZeroDayAI:
             else:
                 bad += 1
             if ep % 5 == 0 or ep == 1 or bad >= patience:
-                self.log(f"  [AE] epoch {ep:2d} | val {val:.5f} | best {best:.5f} | {time.time() - t0:.1f}s")
+                self.log(f"  [{name}] epoch {ep:2d} | val {val:.5f} | best {best:.5f} | {time.time() - t0:.1f}s")
             if bad >= patience:
                 break
         ae.load_state_dict(best_state)
-        self.ae = ae.eval()
+        return ae.eval()
 
     def fit_supervised(self, Xb, Xa, epochs=12, bs=1024, attack_bs=256, lr=1e-3, eta=1.0,
                        gbm_benign=400_000):
@@ -177,6 +195,8 @@ class ZeroDayAI:
         out = {}
         if self.ae is not None:
             out["autoencoder"] = self.ae.anomaly_score(t).cpu().numpy()
+        if self.ae_beh is not None:
+            out["behavior"] = self.ae_beh.anomaly_score(self._t_beh(X)).cpu().numpy()
         if self.dsad is not None:
             out["deepsad"] = self._dsad_score(t).cpu().numpy()
         if self.gbm is not None:
@@ -216,6 +236,9 @@ class ZeroDayAI:
         joblib.dump(self.gbm, path / "gbm.joblib")
         torch.save(self.ae.state_dict(), path / "autoencoder.pt")
         torch.save(self.dsad.state_dict(), path / "deepsad.pt")
+        if self.ae_beh is not None:
+            joblib.dump(self.tf_beh, path / "transformer_behavior.joblib")
+            torch.save(self.ae_beh.state_dict(), path / "behavior.pt")
         refs = {k: c.ref for k, c in self.calib.items()}
         if self.val_ref is not None:     # surprises du bénin de référence : seuils pour d'autres taux
             refs |= {f"{VAL_PREFIX}{k}": v for k, v in self.val_ref.items()}
@@ -242,6 +265,12 @@ class ZeroDayAI:
         m.dsad.load_state_dict(torch.load(path / "deepsad.pt", map_location="cpu"))
         m.dsad = m.dsad.to(m.device).eval()
         m.center = torch.tensor(cfg["center"], device=m.device)
+        if (path / "behavior.pt").exists():
+            m.tf_beh = joblib.load(path / "transformer_behavior.joblib")
+            m.ae_beh = AutoEncoder(len(m.beh_idx), hidden=tuple(cfg["ae_arch"]["hidden"]),
+                                   latent=cfg["ae_arch"]["latent"])
+            m.ae_beh.load_state_dict(torch.load(path / "behavior.pt", map_location="cpu"))
+            m.ae_beh = m.ae_beh.to(m.device).eval()
         cal = np.load(path / "calibration.npz")
         m.calib = {k: Calibrator(cal[k]) for k in cal.files if not k.startswith(VAL_PREFIX)}
         val = {k[len(VAL_PREFIX):]: cal[k] for k in cal.files if k.startswith(VAL_PREFIX)}

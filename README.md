@@ -13,18 +13,21 @@ entraînée sur [CIC-IDS2017](https://www.unb.ca/cic/datasets/ids-2017.html), te
 
 ZeroDay-AI combine :
 - un **autoencodeur** qui apprend le trafic normal et signale tout ce qui s'en écarte ;
+- un **autoencodeur de comportement**, dédié aux features de contexte, pour les attaques discrètes ;
 - un **gradient boosting** qui généralise à partir des attaques déjà connues ;
-- des **features de contexte**, qui décrivent le comportement de chaque machine sur 1 et 5 minutes
-  (ports et hôtes contactés, sources visant une même cible…).
+- des **features de contexte**, qui décrivent le comportement de chaque machine sur 1 minute,
+  5 minutes et 1 heure (ports et hôtes contactés, sources visant une même cible, contacts réguliers
+  et persistants, destinations nouvelles…).
 
 ## En résumé
 
-1. **Sur le réseau où il a appris**, ZeroDay-AI détecte 99,6 % des flux d'attaques qu'il n'a jamais
-   vues, pour 1 % de fausses alertes. Le point faible est Bot, une attaque discrète.
+1. **Sur le réseau où il a appris**, ZeroDay-AI détecte 99,7 % des flux d'attaques qu'il n'a jamais
+   vues, pour 1 % de fausses alertes. Le point faible est Bot, une attaque discrète, passé de 6 % à
+   27 % grâce aux features de persistance et à l'autoencodeur de comportement.
 2. **Sur un nouveau réseau**, il ne fonctionne pas tel quel : chaque réseau a son propre trafic
    « normal ». Il faut régler son seuil, et idéalement lui faire réapprendre ce trafic normal. Il suffit
    pour ça d'enregistrer du trafic local, sans rien étiqueter.
-3. **Les features de contexte** (comportement d'une machine sur 1 et 5 minutes) sont ce qui se
+3. **Les features de contexte** (comportement d'une machine sur 1 minute à 1 heure) sont ce qui se
    transpose le mieux d'un réseau à l'autre. Sur un DDoS jamais vu et un réseau jamais vu, elles font
    passer la détection de 88 % à 100 %. HOIC, jamais détecté sans contexte (0 %), l'est à 100 % avec.
 4. **La démo** reconstitue les connexions d'un pcap avec les mêmes features que CICFlowMeter (bugs
@@ -41,15 +44,18 @@ aucun exemple de cette famille, puis testé dessus. Le seuil est fixé pour 1 % 
 | DDoS | 64 % | **100 %** |
 | PortScan | 3 % | **100 %** |
 | BruteForce | 21 % | **100 %** |
-| WebAttack | 0 % | **99,8 %** |
+| WebAttack | 0 % | **100 %** |
 | Heartbleed | 100 % | **100 %** |
 | Infiltration | 83 % | **88,9 %** |
-| Bot | 0,6 % | **6,3 %** |
-| **Total des flux d'attaque** | 56 % | **99,6 %** |
+| Bot | 0,6 % | **26,5 %** |
+| **Moyenne par famille** | 44 % | **89,4 %** |
+| **Total des flux d'attaque** | 56 % | **99,7 %** |
 
 ![Détection zero-day](docs/figures/zeroday_ai_lofo.png)
 
-Le point faible restant est **Bot**, dont le trafic discret ne se distingue pas du normal.
+Le point faible restant est **Bot** : ses connexions sont banales une par une. Ce qui le trahit,
+c'est la persistance (des contacts réguliers avec son serveur pendant des heures). Les features de
+persistance et un autoencodeur dédié au comportement l'ont fait passer de 6,3 % à 26,5 %.
 
 ### Sur un autre réseau (CSE-CIC-IDS2018)
 
@@ -71,10 +77,10 @@ modèle entraîné **sans aucun DDoS** (zero-day et nouveau réseau à la fois) 
 | + autoencodeur réentraîné sur le trafic normal de 2018 | 88 % | **100 %** |
 
 Depuis les captures brutes du 21/02 (flux recalculés par ZeroDay-AI), **HOIC** est détecté à **100 %**
-par ce même modèle sans DDoS, pour 1 % de fausses alertes sur le trafic normal de 2018. Sans contexte :
-0 %.
+par ce même modèle sans DDoS, même à 0,1 % de fausses alertes sur le trafic normal de 2018. Sans
+contexte : 0 %.
 
-Les 99,6 % ne se transposent donc pas tels quels : sur un nouveau réseau, le modèle doit d'abord
+Les 99,7 % ne se transposent donc pas tels quels : sur un nouveau réseau, le modèle doit d'abord
 réapprendre le trafic normal local, ou au moins recalibrer son seuil. Les features de contexte sont
 celles qui se transposent le mieux.
 
@@ -160,7 +166,7 @@ des captures brutes de CSE-CIC-IDS2018, lus à distance sur AWS : seule la parti
 | Exemple | Contenu | Résultat |
 |---|---|---|
 | `ddos_hoic_2018-02-21.pcap` | 3 min de trafic normal, puis DDoS HOIC par 10 machines | 100 % détecté, profil « DDoS » |
-| `ssh_bruteforce_2018-02-14.pcap` | 4 min de trafic normal, puis force brute SSH | 99,9 % détecté, profil « Force brute SSH » |
+| `ssh_bruteforce_2018-02-14.pcap` | 4 min de trafic normal, puis force brute SSH | 99,7 % détecté, profil « Force brute SSH » |
 
 On charge un fichier `.pcap` (Wireshark, tcpdump) ou un exemple. L'application reconstitue les
 connexions, les note avec ZeroDay-AI et affiche les incidents (source → cible, profil probable :
@@ -171,7 +177,7 @@ seuil. Détails, validation de l'extraction des flux et limites : [docs/demo.md]
 ## Tests
 
 ```bash
-make test         # 90 tests, environ 5 secondes
+make test         # 97 tests, environ 10 secondes
 make lint         # style du code (ruff)
 ```
 
@@ -189,13 +195,14 @@ push, sous Python 3.10 et 3.12.
 ├── src/zeroday_ai/
 │   ├── cli.py              commande zeroday-ai
 │   ├── preprocess.py       nettoyage des CSV
-│   ├── context.py          features de contexte (fenêtres de 1 et 5 min)
+│   ├── context.py          features de contexte (1 min, 5 min, 1 h ; persistance, nouveauté)
 │   ├── cic2018.py          CSE-CIC-IDS2018 au format de 2017
 │   ├── pcap/
 │   │   └── flows.py        pcap -> flux, avec les features (et les bugs) de CICFlowMeter-V3
 │   ├── demo/
 │   │   ├── app.py          application web (Streamlit)
 │   │   ├── analysis.py     alertes -> incidents, profils d'attaque, explications
+│   │   ├── ui.py           style et éléments d'interface
 │   │   └── examples.py     extraits de captures CSE-CIC-IDS2018 (lecture du zip à distance)
 │   ├── evaluate.py         seuil, métriques, matrices de confusion, courbes ROC
 │   ├── common.py           chemins, chargement, transformation des features
@@ -206,7 +213,7 @@ push, sous Python 3.10 et 3.12.
 │   │   └── autoencoder.py
 │   └── detector/           le modèle ZeroDay-AI
 │       ├── data.py         features, découpage, échantillonnage équilibré
-│       ├── model.py        classe ZeroDayAI : composants, calibration, fusion, sauvegarde
+│       ├── model.py        classe ZeroDayAI : autoencodeurs, GBM, calibration, fusion, sauvegarde
 │       ├── lofo.py         évaluation zero-day (leave-one-family-out)
 │       ├── train.py        entraînement du modèle final
 │       ├── cross_dataset.py test inter-réseaux (2017 -> 2018)
