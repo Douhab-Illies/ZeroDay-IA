@@ -1,0 +1,108 @@
+"""Nettoie les 8 CSV de CIC-IDS2017 et produit le dataset prêt à l'emploi.
+
+Usage :
+  python -m src.preprocess            # MachineLearningCVE -> data/processed/cicids2017.parquet
+  python -m src.preprocess --context  # TrafficLabelling + features de contexte (IP, temps)
+                                      #   -> data/processed/cicids2017_ctx.parquet
+"""
+import argparse
+
+import numpy as np
+import pandas as pd
+
+from src.common import PROCESSED, PROCESSED_CTX, RAW_DIR, RAW_DIR_CTX, SEED
+from src.context import ID_COLS, add_context_features
+
+FAMILY = {
+    "BENIGN": "BENIGN",
+    "DoS Hulk": "DoS", "DoS GoldenEye": "DoS", "DoS slowloris": "DoS", "DoS Slowhttptest": "DoS",
+    "DDoS": "DDoS",
+    "PortScan": "PortScan",
+    "Bot": "Bot",
+    "FTP-Patator": "BruteForce", "SSH-Patator": "BruteForce",
+    "Web Attack - Brute Force": "WebAttack", "Web Attack - XSS": "WebAttack",
+    "Web Attack - Sql Injection": "WebAttack",
+    "Infiltration": "Infiltration",
+    "Heartbleed": "Heartbleed",
+}
+
+
+def clean_label(s: str) -> str:
+    s = s.strip()
+    if s.startswith("Web Attack"):  # le tiret est mal encodé dans les CSV d'origine
+        for key, name in (("Brute", "Brute Force"), ("XSS", "XSS"), ("Sql", "Sql Injection")):
+            if key in s:
+                return f"Web Attack - {name}"
+    return s
+
+
+def load_file(path, context=False) -> pd.DataFrame:
+    df = pd.read_csv(path, encoding="latin-1", low_memory=False)
+    df.columns = df.columns.str.strip()
+    if context:
+        df = df.dropna(subset=["Flow ID"])  # le CSV du jeudi matin contient ~290 000 lignes vides
+        df = add_context_features(df).drop(columns=ID_COLS)
+    # "Fwd Header Length" est présent deux fois : pandas renomme la copie en "Fwd Header Length.1"
+    dup = [c for c in df.columns if c.endswith(".1") and c[:-2] in df.columns]
+    df = df.drop(columns=dup)
+    df["Label"] = df["Label"].astype(str).map(clean_label)
+    df["Day"] = path.name.split("-")[0]
+    feats = df.columns.difference(["Label", "Day"])
+    df[feats] = df[feats].apply(pd.to_numeric, errors="coerce").astype(np.float32)
+    return df
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--context", action="store_true", help="ajoute les features de contexte (TrafficLabelling)")
+    args = p.parse_args()
+    raw_dir, out = (RAW_DIR_CTX, PROCESSED_CTX) if args.context else (RAW_DIR, PROCESSED)
+
+    files = sorted(raw_dir.glob("*.csv"))
+    if not files:
+        raise SystemExit(f"Aucun CSV trouvé dans {raw_dir}")
+    df = pd.concat([load_file(f, args.context) for f in files], ignore_index=True)
+    n0 = len(df)
+    print(f"{n0:,} lignes chargées depuis {len(files)} fichiers")
+
+    feats = df.columns.difference(["Label", "Day"])
+    df[feats] = df[feats].replace([np.inf, -np.inf], np.nan)
+    df = df.dropna(subset=feats)
+    print(f"  - {n0 - len(df):,} lignes avec Inf/NaN supprimées")
+
+    # Valeurs négatives impossibles (débordements de CICFlowMeter) -> 0.
+    # Seul Init_Win_bytes_* utilise légitimement -1 (« non disponible »).
+    nonneg = [c for c in feats if not c.startswith("Init_Win_bytes")]
+    n_neg = int((df[nonneg] < 0).any(axis=1).sum())
+    df[nonneg] = df[nonneg].clip(lower=0)
+    print(f"  - {n_neg:,} lignes avec valeurs négatives impossibles ramenées à 0")
+
+    n1 = len(df)
+    df = df.drop_duplicates(subset=list(feats) + ["Label"])
+    print(f"  - {n1 - len(df):,} doublons supprimés")
+
+    constant = [c for c in feats if df[c].nunique() <= 1]
+    df = df.drop(columns=constant)
+    print(f"  - {len(constant)} colonnes constantes supprimées : {constant}")
+
+    unknown = set(df.Label) - set(FAMILY)
+    if unknown:
+        raise SystemExit(f"Labels inconnus : {unknown}")
+    df["Family"] = df.Label.map(FAMILY)
+
+    # Bénin réparti 60/20/20 en train/val/test ; toutes les attaques vont en test.
+    rng = np.random.default_rng(SEED)
+    benign = (df.Label == "BENIGN").to_numpy()
+    r = rng.random(len(df))
+    df["split"] = np.where(~benign, "test", np.where(r < 0.6, "train", np.where(r < 0.8, "val", "test")))
+
+    out.parent.mkdir(parents=True, exist_ok=True)
+    df.reset_index(drop=True).to_parquet(out, index=False)
+
+    n_feats = len(df.columns) - 4
+    print(f"\n{len(df):,} lignes, {n_feats} features -> {out.relative_to(out.parents[2])}")
+    print(df.groupby(["split", "Family"]).size().rename("flux").to_string())
+
+
+if __name__ == "__main__":
+    main()
