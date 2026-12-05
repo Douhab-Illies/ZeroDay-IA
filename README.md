@@ -34,6 +34,20 @@ aucun exemple de cette famille, puis testé dessus. Le seuil est fixé pour 1 % 
 ![Détection zero-day](docs/figures/zeroday_ai_lofo.png)
 
 Le point faible restant est **Bot**, dont le trafic discret ne se distingue pas du normal.
+
+### Sur un autre réseau (CSE-CIC-IDS2018)
+
+Le modèle à features par flux, entraîné sur 2017, a été testé sur CSE-CIC-IDS2018 (autre réseau, un an
+plus tard). La version utilisée n'ayant ni IP ni timestamp, ce test porte sur le modèle sans contexte.
+
+| Scénario | Faux positifs | Attaques détectées |
+|---|---|---|
+| Modèle de 2017 tel quel | 36 à 61 % | inutilisable |
+| Autoencodeur réentraîné sur le trafic **normal** de 2018 (sans étiquettes) | 1 % | **66 %** (88 % hors HOIC et Infiltration) |
+
+Les 99,6 % ne se transposent donc pas tels quels : sur un nouveau réseau, le modèle doit d'abord
+réapprendre le trafic normal local.
+
 Détails, comparaison des variantes et limites : [docs/resultats.md](docs/resultats.md).
 
 ## Installation
@@ -55,13 +69,14 @@ et `GeneratedLabelledFlows.zip`) et placez les CSV ainsi :
 ```
 CSV/
 ├── MachineLearningCVE/      8 CSV (features par flux)
-└── TrafficLabelling /       8 CSV (avec IP et timestamps). Le nom se termine par un espace.
+├── TrafficLabelling /       8 CSV (avec IP et timestamps). Le nom se termine par un espace.
+└── CSE-CIC-IDS2018/         14 CSV, un par attaque (facultatif, pour le test inter-réseaux)
 ```
 
 ## Utilisation
 
 ```bash
-make all          # tout le pipeline (~30 min sur Apple M5)
+make all          # tout le pipeline, 2017 puis test sur 2018 (~50 min sur Apple M5)
 ```
 
 Ou étape par étape, avec la commande `zeroday-ai` (dans `.venv/bin/`, ou directement après `source .venv/bin/activate`) :
@@ -74,6 +89,8 @@ Ou étape par étape, avec la commande `zeroday-ai` (dans `.venv/bin/`, ou direc
 | `zeroday-ai lofo [--no-context] [--no-ports]` | évaluation zero-day | `results/zeroday_ai_lofo*` |
 | `zeroday-ai train --no-ports` | modèle final | `models/ZeroDay-AI/` |
 | `zeroday-ai predict fichier.csv` | analyse d'un CSV de flux | `results/predictions.csv` |
+| `zeroday-ai preprocess --cic2018` | nettoyage de CSE-CIC-IDS2018 | `data/processed/` |
+| `zeroday-ai cross-dataset [--no-ports]` | test inter-réseaux : entraîné sur 2017, testé sur 2018 | `results/cross_dataset*` |
 
 `zeroday-ai <commande> --help` détaille les options. Exemple d'analyse (format TrafficLabelling, avec IP et timestamp) :
 
@@ -89,7 +106,7 @@ Le fichier `results/predictions.csv` donne, pour chaque flux, l'alerte, le score
 ## Tests
 
 ```bash
-make test         # 62 tests, environ 5 secondes
+make test         # 67 tests, environ 5 secondes
 make lint         # style du code (ruff)
 ```
 
@@ -105,6 +122,7 @@ l'entraînement complet de ZeroDay-AI, la sauvegarde et le rechargement, l'éval
 │   ├── cli.py              commande zeroday-ai
 │   ├── preprocess.py       nettoyage des CSV
 │   ├── context.py          features de contexte (fenêtres de 1 et 5 min)
+│   ├── cic2018.py          CSE-CIC-IDS2018 au format de 2017
 │   ├── evaluate.py         seuil, métriques, matrices de confusion, courbes ROC
 │   ├── common.py           chemins, chargement, transformation des features
 │   ├── models/
@@ -117,6 +135,7 @@ l'entraînement complet de ZeroDay-AI, la sauvegarde et le rechargement, l'éval
 │       ├── model.py        classe ZeroDayAI : composants, calibration, fusion, sauvegarde
 │       ├── lofo.py         évaluation zero-day (leave-one-family-out)
 │       ├── train.py        entraînement du modèle final
+│       ├── cross_dataset.py test inter-réseaux (2017 -> 2018)
 │       └── predict.py      analyse d'un CSV
 ├── tests/                  tests pytest (données synthétiques)
 ├── docs/

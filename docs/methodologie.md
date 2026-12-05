@@ -29,6 +29,12 @@ Les CSV doivent être placés dans `CSV/`, qui n'est pas versionné :
 
 Le nom `TrafficLabelling ` se termine par un espace dans l'archive d'origine. Le code en tient compte.
 
+**Test sur un autre réseau** : [CSE-CIC-IDS2018](https://www.unb.ca/cic/datasets/ids-2018.html), placé
+dans `CSV/CSE-CIC-IDS2018/` (version organisée par type d'attaque, un CSV par attaque). Cette version n'a
+ni IP ni timestamp, donc seules les features par flux sont utilisables. `src/zeroday_ai/cic2018.py`
+renomme ses colonnes (noms abrégés de CICFlowMeter, par exemple `Tot Fwd Pkts`) au format de 2017 et
+applique le même nettoyage.
+
 Répartition après nettoyage (dataset avec contexte, 2 717 176 flux) :
 
 | Famille | Types d'attaques | Flux |
@@ -126,6 +132,12 @@ famille compte autant, et le **total pondéré par le nombre de flux**, dominé 
 le test mesure la détection d'**attaques connues** (flux jamais vus, mais de familles connues), pas
 la détection zero-day.
 
+**Test inter-réseaux (`src/zeroday_ai/detector/cross_dataset.py`)** : modèle à features par flux
+entraîné sur CIC-IDS2017 avec toutes les familles, puis testé sur CSE-CIC-IDS2018. Trois scénarios, du
+plus strict au plus réaliste : sans adaptation ; seuil recalibré sur du bénin 2018 ; autoencodeur
+réentraîné sur du bénin 2018. Aucun n'utilise d'attaque étiquetée de 2018. Le bénin 2018 est réparti en
+trois lots disjoints d'un million de flux (entraînement de l'autoencodeur, recalibration, test).
+
 **Baselines** : un Isolation Forest et un autoencodeur seul, entraînés sur le bénin et sur les
 features par flux (`CSV/MachineLearningCVE`). Comme ils ne voient aucune attaque, toutes les attaques
 sont pour eux des zero-days.
@@ -140,7 +152,8 @@ sont pour eux des zero-days.
   suivent. En temps réel, il faudrait attendre la fin de la fenêtre, soit jusqu'à une minute de délai.
 - **Familles minuscules** : Infiltration (36 flux) et Heartbleed (11 flux) donnent des pourcentages
   peu fiables.
-- **Un seul réseau** : tout est appris et testé sur le même réseau simulé. Les performances sur un
-  autre réseau restent à vérifier, par exemple sur CSE-CIC-IDS2018.
+- **Changement de réseau** : le test sur CSE-CIC-IDS2018 montre que le modèle doit au minimum
+  réapprendre le trafic normal du nouveau réseau. Ce test n'a pu porter que sur le modèle sans
+  contexte, faute d'IP et de timestamps dans la version de 2018 utilisée.
 - **Conflits dans les données** : quelques centaines de flux d'attaque ont exactement les mêmes
   features qu'un flux bénin. Aucun modèle ne peut les distinguer.

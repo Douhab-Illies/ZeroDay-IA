@@ -1,6 +1,6 @@
 # Résultats
 
-Tous les chiffres viennent d'une même exécution de `make all`. Les fichiers détaillés sont dans
+Tous les chiffres viennent de `make all`. Les fichiers détaillés sont dans
 `results/` (JSON, journaux, figures) et les figures clés dans [`figures/`](figures/). Le seuil d'alerte
 vise **1 % de faux positifs**, fixé sur du bénin uniquement. Le taux mesuré sur le bénin de test
 reste entre 0,97 % et 1,03 % dans toutes les configurations.
@@ -110,13 +110,85 @@ Les baselines ne voient aucune attaque à l'entraînement. Leur détection est d
 comparable au total zero-day de ZeroDay-AI, même si elles utilisent l'autre version du dataset
 (MachineLearningCVE, sans contexte).
 
-## 6. Ce qui reste difficile
+## 6. Test sur un autre réseau : CSE-CIC-IDS2018
 
-- **Bot (6 %)** : le bot Ares contacte son serveur de commande avec peu de connexions, espacées, sans
-  signature de volume. Sa ROC-AUC de 0,90 montre que le signal existe, mais il n'est pas assez fort à
-  1 % de faux positifs. Piste : des features sur la régularité des connexions (balisage périodique
-  vers la même destination).
-- **Généralisation** : tout est mesuré sur un seul réseau simulé. La prochaine validation serait
-  d'entraîner sur CIC-IDS2017 et de tester sur CSE-CIC-IDS2018.
+Le modèle est entraîné sur CIC-IDS2017 et testé sur [CSE-CIC-IDS2018](https://www.unb.ca/cic/datasets/ids-2018.html),
+capturé un an plus tard sur un autre réseau (infrastructure AWS, autres machines), soit 3,7 millions de
+flux bénins et 1,35 million d'attaques après nettoyage.
+
+**Limite** : la version de 2018 utilisée n'a ni IP ni timestamp. Les features de contexte sont donc
+impossibles à calculer, et ce test porte sur **le modèle à features par flux** (autoencodeur et
+gradient boosting, sans contexte), pas sur le modèle final.
+
+Trois scénarios, aucun n'utilisant d'attaque étiquetée de 2018 :
+
+| Scénario | Ce qui vient de 2018 | Faux positifs | Détection (avec / sans ports) |
+|---|---|---|---|
+| Sans adaptation | rien | **36 à 61 %** ⚠ | inutilisable |
+| Seuil recalibré | seuil réglé sur du bénin 2018 | 1 % | 34 % / 25 % |
+| **AE adapté** | seuil + autoencodeur réentraîné sur du bénin 2018 | 1 % | **71 % / 66 %** |
+
+![Test inter-réseaux](figures/cross_dataset_sans_ports.png)
+
+### Ce que montre ce test
+
+- **Le modèle de 2017 ne se transpose pas tel quel.** Le trafic normal de 2018 ne ressemble pas à
+  celui de 2017 : l'autoencodeur en juge 51 à 66 % anormal. Les 99,6 % mesurés sur 2017 sont propres
+  à ce réseau.
+- **Recalibrer le seuil ne suffit pas.** Le taux de faux positifs revient à 1 %, mais l'autoencodeur
+  de 2017 ne distingue plus les attaques (moins de 1 % de détection).
+- **Réentraîner l'autoencodeur sur le trafic normal du nouveau réseau fonctionne.** C'est
+  réaliste : il suffit d'enregistrer quelques jours de trafic, sans rien étiqueter. Le gradient boosting
+  de 2017, lui, se transpose correctement sur plusieurs familles.
+
+### Détail, scénario « AE adapté » (AE + GBM, somme, 1 % de faux positifs)
+
+| Famille | Type | Flux | Sans ports | Avec ports | ROC-AUC (sans ports) |
+|---|---|---|---|---|---|
+| DDoS | LOIC-HTTP | 575 012 | 91,7 % | 93,9 % | |
+| | **HOIC** (outil absent de 2017) | 198 861 | **0 %** | **0 %** | |
+| | LOIC-UDP (absent de 2017) | 1 730 | 100 % | 100 % | 0,943 |
+| DoS | Hulk | 145 199 | 92,4 % | 91,6 % | |
+| | GoldenEye | 41 392 | 95,7 % | 85,8 % | |
+| | slowloris | 9 711 | 99,5 % | 100 % | 0,996 |
+| Bot | — | 144 535 | 58,0 % | 95,8 % | 0,987 |
+| BruteForce | SSH-Patator | 94 048 | 100 % | 100 % | 0,998 |
+| WebAttack | Brute Force, XSS, SQL Injection | 865 | 34,7 % | 37,0 % | 0,832 |
+| Infiltration | — | 140 610 | **2,0 %** | **7,8 %** | **0,527** |
+| **Moyenne par famille** | | | **59,4 %** | **66,9 %** | |
+| **Total** | | 1 351 963 | **66,1 %** | **71,3 %** | |
+| **Total sans HOIC ni Infiltration** | | | **88,0 %** | **94,1 %** | |
+
+- **HOIC (0 %) est un vrai échec zero-day.** Cet outil de DDoS n'existe pas dans 2017, et ses flux,
+  pris un par un, ressemblent à des requêtes HTTP normales. Les features de contexte (volume vers une
+  même cible) seraient exactement ce qu'il faut, mais elles ne sont pas calculables sur cette version
+  de 2018.
+- **Infiltration (ROC-AUC 0,53, soit le hasard)** : dans CSE-CIC-IDS2018, ces flux sont étiquetés
+  d'après l'IP de la machine infectée sur la période de l'attaque. La plupart sont du trafic normal de
+  cette machine, et aucun modèle ne peut les distinguer. C'est un défaut d'étiquetage connu du dataset.
+- **Ports** : entre ces deux datasets, les catégories de port aident (Bot passe de 58 % à 96 %), car le
+  bot utilise le même port dans les deux laboratoires du CIC. Ça ne prouve pas que ce raccourci tiendrait
+  sur un réseau réel.
+
+### Défauts de CSE-CIC-IDS2018 rencontrés
+
+- **FTP-BruteForce et DoS-SlowHTTPTest sont inexploitables** : 193 360 et 139 890 flux, mais seulement
+  54 et 55 flux uniques après suppression des doublons. Ces attaques ont échoué pendant la capture (le
+  serveur refusait les connexions), comme l'ont montré Engelen et al. (2021). Elles sont exclues des
+  totaux (moins de 100 flux).
+- 2,4 millions de flux sont présents dans plusieurs fichiers, surtout du trafic bénin partagé entre
+  les fichiers d'attaques. Ils sont dédupliqués.
+
+## 7. Ce qui reste difficile
+
+- **Bot dans 2017 (6 %)** : le bot Ares contacte son serveur de commande avec peu de connexions,
+  espacées, sans signature de volume. Sa ROC-AUC de 0,90 montre que le signal existe, mais il n'est pas
+  assez fort à 1 % de faux positifs. Piste : des features sur la régularité des connexions.
+- **Changement de réseau** : sans adaptation, le modèle est inutilisable sur un nouveau réseau. Il faut
+  au minimum réentraîner l'autoencodeur sur le trafic normal local. Piste : adapter aussi le gradient
+  boosting (adaptation de domaine) et entraîner sur plusieurs réseaux à la fois.
+- **Nouveaux outils d'attaque discrets par flux** (HOIC) : seules les features de contexte peuvent les
+  attraper. Piste : tester le modèle avec contexte sur une version de 2018 qui contient les IP et les
+  timestamps.
 
 Voir aussi les [biais connus](methodologie.md#7-biais-et-limites-connus).

@@ -2,7 +2,7 @@
 PY := .venv/bin/python
 ZD := .venv/bin/zeroday-ai
 
-.PHONY: help setup test lint data baselines lofo train figures all clean
+.PHONY: help setup test lint data data2018 baselines lofo train cross figures all clean
 
 help:
 	@echo "make setup      crée l'environnement virtuel et installe le projet (+ outils de dev)"
@@ -12,8 +12,10 @@ help:
 	@echo "make baselines  Isolation Forest et autoencodeur (références)"
 	@echo "make lofo       évaluation zero-day des 4 variantes de ZeroDay-AI (~20 min)"
 	@echo "make train      entraîne le modèle final -> models/ZeroDay-AI/"
+	@echo "make data2018   nettoie CSE-CIC-IDS2018 (CSV/CSE-CIC-IDS2018/)"
+	@echo "make cross      test inter-réseaux : entraîné sur 2017, testé sur 2018 (~20 min)"
 	@echo "make figures    copie les figures clés dans docs/figures/"
-	@echo "make all        data, baselines, lofo, train, figures"
+	@echo "make all        tout le pipeline (2017, puis test sur 2018)"
 	@echo "make clean      supprime results/"
 
 setup:
@@ -45,6 +47,13 @@ lofo:
 train:
 	$(ZD) train --no-ports
 
+data2018:
+	$(ZD) preprocess --cic2018
+
+cross:
+	$(ZD) cross-dataset
+	$(ZD) cross-dataset --no-ports
+
 figures:
 	mkdir -p docs/figures
 	cp results/zeroday_ai_lofo_noports.png docs/figures/zeroday_ai_lofo.png
@@ -55,8 +64,10 @@ figures:
 	cp results/zeroday_ai_lofo.png docs/figures/variante_contexte_et_ports.png
 	cp results/autoencoder_confusion.png docs/figures/baseline_autoencoder_confusion.png
 	cp results/isolation_forest_confusion.png docs/figures/baseline_isolation_forest_confusion.png
+	cp results/cross_dataset_noctx_noports.png docs/figures/cross_dataset_sans_ports.png
+	cp results/cross_dataset_noctx.png docs/figures/cross_dataset_avec_ports.png
 
-all: data baselines lofo train figures
+all: data baselines lofo train data2018 cross figures
 
 clean:
 	rm -rf results

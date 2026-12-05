@@ -15,6 +15,7 @@ COMMANDS = {
     "lofo": ("zeroday_ai.detector.lofo", "évaluation zero-day (leave-one-family-out)"),
     "train": ("zeroday_ai.detector.train", "entraîne et sauvegarde le modèle final"),
     "predict": ("zeroday_ai.detector.predict", "analyse un CSV de flux avec le modèle sauvegardé"),
+    "cross-dataset": ("zeroday_ai.detector.cross_dataset", "entraîne sur CIC-IDS2017, teste sur CSE-CIC-IDS2018"),
 }
 
 
