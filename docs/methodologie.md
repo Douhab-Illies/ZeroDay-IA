@@ -29,6 +29,7 @@ Les CSV doivent être placés dans `CSV/`, qui n'est pas versionné :
 | `CSV/TrafficLabelling /` | les mêmes features, plus Flow ID, IP, ports, protocole et timestamp | ZeroDay-AI (features de contexte) |
 | `CSV/CSE-CIC-IDS2018/` | CSE-CIC-IDS2018, un CSV par type d'attaque, sans IP ni timestamp | test inter-réseaux, features par flux |
 | `CSV/CSE-CIC-IDS2018-officiel/` | CSE-CIC-IDS2018, un CSV par jour ; IP seulement le 20/02/2018 | test inter-réseaux avec contexte |
+| `CSV/capture20110815-3.truncated.pcap.bz2` | CTU-13, scénario 13 : capture complète d'un réseau universitaire, botnet Virut | test sur un vrai botnet |
 
 Le nom `TrafficLabelling ` se termine par un espace dans l'archive d'origine. Le code en tient compte.
 
@@ -175,6 +176,16 @@ HOIC avec contexte à partir des captures brutes de CSE-CIC-IDS2018 ; les flux d
 identifiés par l'IP des machines attaquantes. `zeroday-ai train --exclude DDoS` produit le modèle sans
 DDoS utilisé pour ce test.
 
+**Test sur un vrai botnet** (`src/zeroday_ai/detector/ctu13.py`) : fenêtre de 3 h de la capture
+complète du scénario 13 de CTU-13, flux recalculés par l'extracteur pcap. Étiquettes d'après la
+documentation de CTU-13 : connexions de la machine infectée (botnet), des 6 machines normales
+vérifiées (normal), le reste (fond, non étiqueté). Modèle entraîné sans aucun bot
+(`zeroday-ai train --no-ports --exclude Bot`). Le trafic hors botnet est découpé en trois lots
+disjoints (adaptation des autoencodeurs, recalibration, test), comme pour 2018 ; le serveur DNS du
+réseau en fait partie, comme dans un trafic enregistré en conditions réelles. En plus des métriques
+par connexion, chaque machine locale (au moins 100 connexions émises) est classée par part de ses
+connexions en alerte : c'est l'ordre dans lequel un analyste les examinerait.
+
 **Baselines** : un Isolation Forest et un autoencodeur seul, entraînés sur le bénin et sur les
 features par flux (`CSV/MachineLearningCVE`). Comme ils ne voient aucune attaque, toutes les attaques
 sont pour eux des zero-days.
@@ -195,6 +206,7 @@ sont pour eux des zero-days.
   écarts plus grands sont à interpréter.
 - **Changement de réseau** : le test sur CSE-CIC-IDS2018 montre que le modèle doit au minimum
   réapprendre le trafic normal du nouveau réseau, ou au moins recalibrer son seuil. Le modèle avec
-  contexte n'a pu être testé que sur une journée et une attaque de 2018 (la seule avec les IP).
+  contexte n'a pu être testé que sur une journée et une attaque de 2018 (la seule avec les IP), et sur
+  une fenêtre de 3 h d'un botnet de CTU-13. L'adaptation suppose un trafic de référence sans infection.
 - **Conflits dans les données** : quelques centaines de flux d'attaque ont exactement les mêmes
   features qu'un flux bénin. Aucun modèle ne peut les distinguer.

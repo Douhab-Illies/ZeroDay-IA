@@ -2,7 +2,7 @@
 PY := .venv/bin/python
 ZD := .venv/bin/zeroday-ai
 
-.PHONY: help setup test lint data data2018 baselines lofo train cross figures all clean demo demo-data
+.PHONY: help setup test lint data data2018 baselines lofo train cross ctu13 figures all clean demo demo-data
 
 help:
 	@echo "make setup      crée l'environnement virtuel et installe le projet (+ outils de dev)"
@@ -15,6 +15,7 @@ help:
 	@echo "make data2018   nettoie CSE-CIC-IDS2018 (par attaque, et journée du 20/02 avec IP)"
 	@echo "make cross      test inter-réseaux : entraîné sur 2017, testé sur 2018 (~1 h 30)"
 	@echo "make figures    copie les figures clés dans docs/figures/"
+	@echo "make ctu13      test sur un vrai botnet (CTU-13, scénario 13 ; capture à placer dans CSV/)"
 	@echo "make demo-data  télécharge les captures d'exemple de la démo (extraits de CSE-CIC-IDS2018)"
 	@echo "make demo       lance la démo web (analyse d'un fichier pcap) sur http://localhost:8501"
 	@echo "make all        tout le pipeline (2017, puis test sur 2018)"
@@ -85,3 +86,10 @@ demo:
 
 clean:
 	rm -rf results
+
+CTU13 = data/ctu13/capture20110815-3.truncated.pcap
+ctu13:
+	@test -f $(CTU13) || (mkdir -p data/ctu13 && bzip2 -dc CSV/capture20110815-3.truncated.pcap.bz2 > $(CTU13))
+	test -d models/ZeroDay-AI-sans-Bot || $(ZD) train --no-ports --exclude Bot --out models/ZeroDay-AI-sans-Bot
+	$(ZD) ctu13 $(CTU13) --models ZeroDay-AI ZeroDay-AI-sans-Bot
+	$(ZD) ctu13 $(CTU13) --models ZeroDay-AI-sans-Bot --contaminated

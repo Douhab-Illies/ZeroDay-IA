@@ -80,8 +80,11 @@ def open_remote_zip(url: str) -> zipfile.ZipFile:
 
 
 def trim_pcap(src, dst, start: float, end: float) -> int:
-    """Copie les paquets de [start, end[ ; s'arrête au premier paquet après end (capture triée)."""
-    reader = dpkt.pcap.Reader(src)
+    """Copie les paquets de [start, end[ dans un pcap ; s'arrête au premier paquet après end (capture triée).
+
+    La source peut être un pcap ou un pcapng.
+    """
+    reader = dpkt.pcap.UniversalReader(src)
     writer = dpkt.pcap.Writer(dst, snaplen=reader.snaplen, linktype=reader.datalink())
     n = 0
     for ts, buf in reader:

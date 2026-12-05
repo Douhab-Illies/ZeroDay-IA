@@ -16,6 +16,7 @@ COMMANDS = {
     "train": ("zeroday_ai.detector.train", "entraîne et sauvegarde le modèle final"),
     "predict": ("zeroday_ai.detector.predict", "analyse un CSV de flux avec le modèle sauvegardé"),
     "cross-dataset": ("zeroday_ai.detector.cross_dataset", "entraîne sur CIC-IDS2017, teste sur CSE-CIC-IDS2018"),
+    "ctu13": ("zeroday_ai.detector.ctu13", "teste sur un vrai botnet (CTU-13, scénario 13)"),
     "flows": ("zeroday_ai.pcap.cli", "extrait les flux d'un fichier pcap (format CICFlowMeter)"),
     "demo": ("zeroday_ai.demo.launch", "démo web : analyse d'un fichier pcap dans le navigateur"),
 }

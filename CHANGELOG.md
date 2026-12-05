@@ -1,5 +1,15 @@
 # Historique des versions
 
+## 1.4.0
+
+- Test sur un vrai botnet jamais vu : CTU-13, scénario 13 (Virut), avec un modèle entraîné sans aucun
+  bot (`zeroday-ai ctu13`, `make ctu13`). Autoencodeurs adaptés au réseau : 16,8 % des connexions du
+  botnet et 84 % de son canal de commande détectés pour 0,5 % de fausses alertes, machine infectée
+  classée 2ᵉ sur 90 (v1.2 : 0,8 %, 27ᵉ). Un trafic d'adaptation déjà contaminé par le bot annule la
+  détection (0,3 %) : limite documentée.
+- Classement des machines par part de connexions en alerte (métrique d'analyste).
+- Découpage de captures pcapng (`trim_pcap`).
+
 ## 1.3.0
 
 - Détection des attaques discrètes : 5 features de contexte de plus (persistance d'une paire sur 1 h,

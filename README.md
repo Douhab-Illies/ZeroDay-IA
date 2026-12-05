@@ -6,8 +6,8 @@
 [![Licence MIT](https://img.shields.io/badge/licence-MIT-green)](LICENSE)
 
 Détection d'attaques réseau **jamais vues** (zero-day) par deep learning et apprentissage automatique,
-entraînée sur [CIC-IDS2017](https://www.unb.ca/cic/datasets/ids-2017.html), testée sur un second réseau
-(CSE-CIC-IDS2018), avec une **démo web qui analyse un fichier pcap**.
+entraînée sur [CIC-IDS2017](https://www.unb.ca/cic/datasets/ids-2017.html), testée sur deux autres
+réseaux (CSE-CIC-IDS2018 et un vrai botnet de CTU-13), avec une **démo web qui analyse un fichier pcap**.
 
 ![Démo : analyse d'une capture contenant un DDoS HOIC](docs/figures/demo.png)
 
@@ -30,7 +30,10 @@ ZeroDay-AI combine :
 3. **Les features de contexte** (comportement d'une machine sur 1 minute à 1 heure) sont ce qui se
    transpose le mieux d'un réseau à l'autre. Sur un DDoS jamais vu et un réseau jamais vu, elles font
    passer la détection de 88 % à 100 %. HOIC, jamais détecté sans contexte (0 %), l'est à 100 % avec.
-4. **La démo** reconstitue les connexions d'un pcap avec les mêmes features que CICFlowMeter (bugs
+4. **Sur un vrai botnet jamais vu** (Virut, CTU-13), une fois adapté au réseau, il trouve 84 % du canal
+   de commande du bot et classe la machine infectée 2ᵉ sur 90, pour 0,5 % de fausses alertes. Mais
+   le trafic de référence doit être enregistré avant l'infection.
+5. **La démo** reconstitue les connexions d'un pcap avec les mêmes features que CICFlowMeter (bugs
    compris, validé sur les captures brutes de 2018), puis affiche les attaques et explique chaque alerte.
 
 ## Résultats
@@ -84,6 +87,22 @@ Les 99,7 % ne se transposent donc pas tels quels : sur un nouveau réseau, le mo
 réapprendre le trafic normal local, ou au moins recalibrer son seuil. Les features de contexte sont
 celles qui se transposent le mieux.
 
+### Sur un vrai botnet (CTU-13)
+
+Capture réelle d'un réseau universitaire (CTU-13, scénario 13), dont une machine est infectée par le
+botnet Virut. Modèle entraîné sur 2017 **sans aucun bot**, autoencodeurs réentraînés sur le trafic
+local sans étiquette :
+
+| | v1.2 | **v1.3 (sans bot)** |
+|---|---|---|
+| Connexions du botnet détectées | 0,8 % | **16,8 %** |
+| Canal de commande du bot (port 443) | 0,2 % | **84 %** |
+| Fausses alertes sur les machines normales | 0,3 % | 0,5 % |
+| Rang de la machine infectée, parmi 90 | 27ᵉ | **2ᵉ** |
+
+L'autoencodeur de comportement fait la différence. Limite : si la machine est déjà infectée quand on
+enregistre le trafic de référence, le bot est appris comme normal (détection 0,3 %).
+
 Détails, comparaison des variantes et limites : [docs/resultats.md](docs/resultats.md).
 
 ## Installation
@@ -110,8 +129,13 @@ CSV/
 ├── MachineLearningCVE/      8 CSV (features par flux)
 ├── TrafficLabelling /       8 CSV (avec IP et timestamps). Le nom se termine par un espace.
 ├── CSE-CIC-IDS2018/         14 CSV, un par attaque (facultatif, pour le test inter-réseaux)
-└── CSE-CIC-IDS2018-officiel/ 10 CSV, un par jour (facultatif, test avec contexte)
+├── CSE-CIC-IDS2018-officiel/ 10 CSV, un par jour (facultatif, test avec contexte)
+└── capture20110815-3.truncated.pcap.bz2   CTU-13, scénario 13 (facultatif, test sur un vrai botnet)
 ```
+
+La capture de CTU-13 se télécharge sur
+[stratosphereips.org](https://www.stratosphereips.org/datasets-ctu13) (scénario 13, fichier
+`capture20110815-3.truncated.pcap.bz2`). `make ctu13` la décompresse et lance le test.
 
 La version officielle de CSE-CIC-IDS2018 est en accès libre sur AWS (aucun compte nécessaire) :
 
@@ -139,6 +163,7 @@ Ou étape par étape, avec la commande `zeroday-ai` (dans `.venv/bin/`, ou direc
 | `zeroday-ai preprocess --cic2018` | nettoyage de CSE-CIC-IDS2018 | `data/processed/` |
 | `zeroday-ai preprocess --cic2018 --context` | journée du 20/02/2018 avec IP, features de contexte | `data/processed/` |
 | `zeroday-ai cross-dataset [--no-ports] [--context] [--exclude DDoS]` | test inter-réseaux : entraîné sur 2017, testé sur 2018 | `results/cross_dataset*` |
+| `zeroday-ai ctu13 capture.pcap [--contaminated]` | test sur le botnet du scénario 13 de CTU-13 | `results/ctu13_sc13*` |
 | `zeroday-ai flows capture.pcap` | extrait les flux d'un pcap (format CICFlowMeter) | `capture_flows.csv` |
 | `zeroday-ai demo [--download-examples]` | démo web (ou téléchargement des exemples) | navigateur |
 
@@ -177,7 +202,7 @@ seuil. Détails, validation de l'extraction des flux et limites : [docs/demo.md]
 ## Tests
 
 ```bash
-make test         # 97 tests, environ 10 secondes
+make test         # 101 tests, environ 10 secondes
 make lint         # style du code (ruff)
 ```
 
@@ -217,6 +242,7 @@ push, sous Python 3.10 et 3.12.
 │       ├── lofo.py         évaluation zero-day (leave-one-family-out)
 │       ├── train.py        entraînement du modèle final
 │       ├── cross_dataset.py test inter-réseaux (2017 -> 2018)
+│       ├── ctu13.py        test sur un vrai botnet (CTU-13)
 │       └── predict.py      analyse d'un CSV
 ├── tests/                  tests pytest (données synthétiques)
 ├── docs/
@@ -241,6 +267,8 @@ définissez la variable d'environnement `ZERODAY_HOME`.
 - I. Sharafaldin, A. H. Lashkari, A. A. Ghorbani. *Toward Generating a New Intrusion Detection Dataset
   and Intrusion Traffic Characterization*. ICISSP 2018. (CIC-IDS2017)
 - L. Ruff et al. *Deep Semi-Supervised Anomaly Detection*. ICLR 2020. (Deep SAD)
+- S. García et al. *An empirical comparison of botnet detection methods*. Computers & Security, 2014.
+  (CTU-13)
 - CSE-CIC-IDS2018 : [unb.ca/cic/datasets/ids-2018.html](https://www.unb.ca/cic/datasets/ids-2018.html)
   (flux et captures brutes, en accès libre sur AWS).
 
