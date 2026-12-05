@@ -6,13 +6,14 @@ attaques), pour un taux de faux positifs cible : c'est la situation réelle face
 import json
 
 import matplotlib
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from sklearn.metrics import average_precision_score, confusion_matrix, roc_auc_score, roc_curve
 
-from src.common import RESULTS
+from zeroday_ai.common import RESULTS
 
 
 def evaluate_scores(name: str, val_scores, test_scores, test_meta: pd.DataFrame, target_fpr=0.01):
@@ -96,7 +97,8 @@ def plot_confusion(name, cm, test_meta, alert, threshold, target_fpr):
             ax1.text(j, i, f"{cm[i, j]:,}\n({pct[i, j]:.1%})", ha="center", va="center", fontsize=12,
                      color="white" if pct[i, j] > 0.5 else "black")
     ax1.set(xticks=[0, 1], yticks=[0, 1], xticklabels=["Normal", "Alerte"], yticklabels=["Bénin", "Attaque"],
-            xlabel="Prédit", ylabel="Réel", title=f"Bénin vs attaque (seuil {threshold:.3g}, FPR cible {target_fpr:.0%})")
+            xlabel="Prédit", ylabel="Réel",
+            title=f"Bénin vs attaque (seuil {threshold:.3g}, FPR cible {target_fpr:.0%})")
 
     order = ["BENIGN"] + sorted(set(test_meta.Label) - {"BENIGN"})
     df = pd.DataFrame({"Label": test_meta.Label, "alert": alert})
@@ -113,7 +115,7 @@ def plot_confusion(name, cm, test_meta, alert, threshold, target_fpr):
         for j in range(2):
             ax2.text(j, i, f"{m[i, j]:,} ({mp[i, j]:.1%})", ha="center", va="center", fontsize=9)
     ax2.set(xticks=[0, 1], xticklabels=["Normal", "Alerte"], yticks=range(len(order)),
-            yticklabels=[f"{lab} (n={n:,})" for lab, n in zip(order, counts["size"])],
+            yticklabels=[f"{lab} (n={n:,})" for lab, n in zip(order, counts["size"], strict=True)],
             xlabel="Prédit", title="Détail par type (vert = bonnes décisions, rouge = erreurs)")
 
     fig.suptitle(f"{name} — matrice de confusion sur le test", fontsize=14)

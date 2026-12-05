@@ -43,7 +43,7 @@ Répartition après nettoyage (dataset avec contexte, 2 717 176 flux) :
 | Infiltration | — | 36 |
 | Heartbleed | — | 11 |
 
-## 3. Nettoyage (`src/preprocess.py`)
+## 3. Nettoyage (`src/zeroday_ai/preprocess.py`)
 
 Ce dataset a des défauts connus, tous corrigés :
 
@@ -69,7 +69,7 @@ Il peut être remplacé par 10 catégories (http, https, ssh, ftp…). **Le mod�
 pas** : ces catégories aidaient surtout par des raccourcis propres à ce dataset (voir
 [résultats](resultats.md#effet-des-ports)).
 
-**Features de contexte (14, `src/context.py`)** : un flux de scan ou de bot paraît banal tout seul.
+**Features de contexte (14, `src/zeroday_ai/context.py`)** : un flux de scan ou de bot paraît banal tout seul.
 Ce qui le trahit, c'est le comportement de la machine autour. Pour des fenêtres de 1 et 5 minutes :
 
 | Feature | Ce qu'elle mesure | Attaque visée |
@@ -87,7 +87,7 @@ Les IP elles-mêmes ne sont jamais données au modèle : elles sont propres au r
 **Transformation** : log signé (`sign(x)·log(1+|x|)`, car les distributions ont des queues très
 lourdes), puis standardisation apprise sur le bénin d'entraînement, puis écrêtage à ±10.
 
-## 5. Modèle ZeroDay-AI (`src/zeroday_ai/model.py`)
+## 5. Modèle ZeroDay-AI (`src/zeroday_ai/detector/model.py`)
 
 | Composant | Entraîné sur | Rôle | Dans le modèle final |
 |---|---|---|---|
@@ -112,7 +112,7 @@ faux positifs cible de 1 %. Aucune information sur les attaques n'est utilisée 
 Les attaques sont réparties de la même façon, et seul leur « entraînement » peut servir d'exemples
 connus.
 
-**Leave-one-family-out (`src/zeroday_ai/lofo.py`)** : pour chacune des 8 familles F,
+**Leave-one-family-out (`src/zeroday_ai/detector/lofo.py`)** : pour chacune des 8 familles F,
 
 1. le modèle est entraîné sur le bénin et les **7 autres familles**, sans aucun exemple de F ;
 2. le seuil est fixé sur du bénin ;
@@ -122,7 +122,7 @@ connus.
 C'est la simulation d'une attaque jamais vue. On rapporte la **moyenne par famille**, où chaque
 famille compte autant, et le **total pondéré par le nombre de flux**, dominé par DoS, DDoS et PortScan.
 
-**Modèle final (`src/zeroday_ai/train.py`)** : entraîné avec toutes les familles. Son évaluation sur
+**Modèle final (`src/zeroday_ai/detector/train.py`)** : entraîné avec toutes les familles. Son évaluation sur
 le test mesure la détection d'**attaques connues** (flux jamais vus, mais de familles connues), pas
 la détection zero-day.
 

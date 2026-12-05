@@ -2,7 +2,7 @@
 import numpy as np
 import pandas as pd
 
-from src.common import META_COLS, SEED, load_processed
+from zeroday_ai.common import META_COLS, SEED, load_processed
 
 FAMILIES = ["DoS", "DDoS", "PortScan", "Bot", "BruteForce", "WebAttack", "Infiltration", "Heartbleed"]
 

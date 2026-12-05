@@ -1,17 +1,17 @@
 """ZeroDay-AI : détecteur hybride d'attaques réseau, conçu pour les attaques jamais vues.
 
-Trois composants complémentaires :
+Trois composants disponibles :
   - autoencoder : appris sur le bénin seul ; détecte tout écart au trafic normal (non supervisé).
   - deepsad     : Deep SAD (Ruff et al., 2020) ; une hypersphère autour du bénin, les attaques
-                  connues sont repoussées loin du centre. Généralise mieux qu'un classifieur aux
-                  attaques nouvelles.
+                  connues sont repoussées loin du centre. Évalué, mais non retenu dans la fusion
+                  finale (il n'apporte rien une fois le gradient boosting présent).
   - gbm         : gradient boosting bénin/attaque ; excellent sur les attaques connues et leurs variantes.
 
 Chaque score est converti en « surprise » calibrée sur du bénin : -log10(proportion de flux bénins
 au moins aussi anormaux). Fusion des composants choisis :
   - "max" : il suffit qu'un composant trouve le flux très anormal ;
-  - "sum" : somme des surprises (méthode de Fisher), cumule des signaux faibles concordants. Le seuil est fixé sur du bénin
-seul, pour un taux de faux positifs cible.
+  - "sum" : somme des surprises (méthode de Fisher), cumule des signaux faibles concordants.
+Le seuil est fixé sur du bénin seul, pour un taux de faux positifs cible.
 """
 import json
 import time
@@ -23,8 +23,8 @@ import torch
 from sklearn.ensemble import HistGradientBoostingClassifier
 from torch import nn
 
-from src.common import SEED, make_transformer, pick_device
-from src.models.autoencoder import AutoEncoder
+from zeroday_ai.common import SEED, make_transformer, pick_device
+from zeroday_ai.models.autoencoder import AutoEncoder
 
 COMPONENTS = ("autoencoder", "deepsad", "gbm")
 AE_ARCH = dict(hidden=(128, 64), latent=16)

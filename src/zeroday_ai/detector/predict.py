@@ -1,6 +1,6 @@
 """Analyse un CSV de flux (format CICFlowMeter) avec le modèle ZeroDay-AI sauvegardé.
 
-Usage : python -m src.zeroday_ai.predict chemin/flux.csv [--model models/ZeroDay-AI] [--out results/predictions.csv]
+Usage : zeroday-ai predict chemin/flux.csv [--model models/ZeroDay-AI] [--out results/predictions.csv]
 
 Si le modèle utilise les features de contexte, le CSV doit contenir Source IP, Destination IP et
 Timestamp (format TrafficLabelling). --no-hour-fix désactive la correction d'heure propre à CIC-IDS2017.
@@ -11,10 +11,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from src.common import MODELS, RESULTS
-from src.context import add_context_features
-from src.zeroday_ai.data import add_port_features
-from src.zeroday_ai.model import ZeroDayAI
+from zeroday_ai.common import MODELS, RESULTS
+from zeroday_ai.context import add_context_features
+from zeroday_ai.detector.data import add_port_features
+from zeroday_ai.detector.model import ZeroDayAI
 
 
 def prepare(df: pd.DataFrame, features, hour_fix=True) -> np.ndarray:

@@ -1,39 +1,49 @@
 # Pipeline complet de ZeroDay-AI. `make help` pour la liste des commandes.
 PY := .venv/bin/python
+ZD := .venv/bin/zeroday-ai
 
-.PHONY: help setup data baselines lofo train figures all clean
+.PHONY: help setup test lint data baselines lofo train figures all clean
 
 help:
-	@echo "make setup      crée l'environnement virtuel et installe les dépendances"
+	@echo "make setup      crée l'environnement virtuel et installe le projet (+ outils de dev)"
+	@echo "make test       lance les tests (pytest)"
+	@echo "make lint       vérifie le style du code (ruff)"
 	@echo "make data       nettoie les CSV (version par flux + version avec contexte)"
 	@echo "make baselines  Isolation Forest et autoencodeur (références)"
 	@echo "make lofo       évaluation zero-day des 4 variantes de ZeroDay-AI (~20 min)"
 	@echo "make train      entraîne le modèle final -> models/ZeroDay-AI/"
 	@echo "make figures    copie les figures clés dans docs/figures/"
-	@echo "make all        tout, dans l'ordre"
+	@echo "make all        data, baselines, lofo, train, figures"
 	@echo "make clean      supprime results/"
 
 setup:
 	python3 -m venv .venv
 	$(PY) -m pip install --upgrade pip
 	$(PY) -m pip install -r requirements.txt
+	$(PY) -m pip install -e ".[dev]"
+
+test:
+	$(PY) -m pytest
+
+lint:
+	.venv/bin/ruff check src tests
 
 data:
-	$(PY) -m src.preprocess
-	$(PY) -m src.preprocess --context
+	$(ZD) preprocess
+	$(ZD) preprocess --context
 
 baselines:
-	$(PY) -m src.baselines.isolation_forest
-	$(PY) -m src.baselines.autoencoder
+	$(ZD) baseline-iforest
+	$(ZD) baseline-ae
 
 lofo:
-	$(PY) -m src.zeroday_ai.lofo
-	$(PY) -m src.zeroday_ai.lofo --no-ports
-	$(PY) -m src.zeroday_ai.lofo --no-context
-	$(PY) -m src.zeroday_ai.lofo --no-context --no-ports
+	$(ZD) lofo
+	$(ZD) lofo --no-ports
+	$(ZD) lofo --no-context
+	$(ZD) lofo --no-context --no-ports
 
 train:
-	$(PY) -m src.zeroday_ai.train --no-ports
+	$(ZD) train --no-ports
 
 figures:
 	mkdir -p docs/figures

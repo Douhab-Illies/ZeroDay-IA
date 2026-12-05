@@ -4,22 +4,23 @@ Pour chaque famille d'attaques F : le modèle est entraîné sans AUCUN exemple 
 bénin et les 7 autres familles), le seuil est fixé sur du bénin, puis on mesure combien de flux de F
 sont détectés. C'est la simulation la plus honnête d'une attaque jamais vue.
 
-Usage : python -m src.zeroday_ai.lofo [--quick] [--no-context] [--no-ports]
+Usage : zeroday-ai lofo [--quick] [--no-context] [--no-ports]
 """
 import argparse
 import json
 import time
 
 import matplotlib
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from sklearn.metrics import roc_auc_score
 
-from src.common import RESULTS
-from src.zeroday_ai.data import FAMILIES, balanced_attack_index, load_dataset, variant_tag
-from src.zeroday_ai.model import ZeroDayAI
+from zeroday_ai.common import RESULTS
+from zeroday_ai.detector.data import FAMILIES, balanced_attack_index, load_dataset, variant_tag
+from zeroday_ai.detector.model import ZeroDayAI
 
 # nom -> (composants, mode de fusion)
 VARIANTS = {
@@ -81,9 +82,9 @@ def main():
                 "test_fpr": float((sb > thr).mean()),
                 "roc_auc": float(roc_auc_score(np.r_[np.zeros(len(sb)), np.ones(len(sh))], np.r_[sb, sh])),
             })
-            for l in np.unique(lab[held_idx]):
-                m = lab[held_idx] == l
-                label_rows.append({"family": held, "label": l, "variant": name, "n": int(m.sum()),
+            for attack in np.unique(lab[held_idx]):
+                m = lab[held_idx] == attack
+                label_rows.append({"family": held, "label": attack, "variant": name, "n": int(m.sum()),
                                    "detection_rate": float((sh[m] > thr).mean())})
         r = pd.DataFrame(rows[-len(VARIANTS):]).set_index("variant")
         print(r[["detection_rate", "test_fpr", "roc_auc"]].to_string(float_format="{:.3f}".format))
@@ -103,7 +104,8 @@ def main():
 
     RESULTS.mkdir(exist_ok=True)
     with open(RESULTS / f"zeroday_ai_lofo{tag}.json", "w") as f:
-        json.dump({"quick": args.quick, "context": not args.no_context, "ports": not args.no_ports, "best_variant": best, "best_fusion": VARIANTS[best][0],
+        json.dump({"quick": args.quick, "context": not args.no_context, "ports": not args.no_ports,
+                   "best_variant": best, "best_fusion": VARIANTS[best][0],
                    "best_mode": VARIANTS[best][1],
                    "families": rows, "labels": label_rows,
                    "summary": {k: det[k].to_dict() for k in det.columns},

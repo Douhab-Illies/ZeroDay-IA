@@ -1,17 +1,18 @@
 """Nettoie les 8 CSV de CIC-IDS2017 et produit le dataset prêt à l'emploi.
 
 Usage :
-  python -m src.preprocess            # MachineLearningCVE -> data/processed/cicids2017.parquet
-  python -m src.preprocess --context  # TrafficLabelling + features de contexte (IP, temps)
-                                      #   -> data/processed/cicids2017_ctx.parquet
+  zeroday-ai preprocess            # MachineLearningCVE -> data/processed/cicids2017.parquet
+  zeroday-ai preprocess --context  # TrafficLabelling + features de contexte (IP, temps)
+                                 #   -> data/processed/cicids2017_ctx.parquet
 """
 import argparse
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from src.common import PROCESSED, PROCESSED_CTX, RAW_DIR, RAW_DIR_CTX, SEED
-from src.context import ID_COLS, add_context_features
+from zeroday_ai.common import PROCESSED, PROCESSED_CTX, RAW_DIR, RAW_DIR_CTX, SEED
+from zeroday_ai.context import ID_COLS, add_context_features
 
 FAMILY = {
     "BENIGN": "BENIGN",
@@ -52,16 +53,12 @@ def load_file(path, context=False) -> pd.DataFrame:
     return df
 
 
-def main():
-    p = argparse.ArgumentParser()
-    p.add_argument("--context", action="store_true", help="ajoute les features de contexte (TrafficLabelling)")
-    args = p.parse_args()
-    raw_dir, out = (RAW_DIR_CTX, PROCESSED_CTX) if args.context else (RAW_DIR, PROCESSED)
-
-    files = sorted(raw_dir.glob("*.csv"))
+def build(raw_dir: Path, out: Path, context=False) -> pd.DataFrame:
+    """Lit tous les CSV de raw_dir, les nettoie et écrit le parquet `out`."""
+    files = sorted(Path(raw_dir).glob("*.csv"))
     if not files:
         raise SystemExit(f"Aucun CSV trouvé dans {raw_dir}")
-    df = pd.concat([load_file(f, args.context) for f in files], ignore_index=True)
+    df = pd.concat([load_file(f, context) for f in files], ignore_index=True)
     n0 = len(df)
     print(f"{n0:,} lignes chargées depuis {len(files)} fichiers")
 
@@ -96,12 +93,24 @@ def main():
     r = rng.random(len(df))
     df["split"] = np.where(~benign, "test", np.where(r < 0.6, "train", np.where(r < 0.8, "val", "test")))
 
+    df = df.reset_index(drop=True)
+    out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    df.reset_index(drop=True).to_parquet(out, index=False)
+    df.to_parquet(out, index=False)
 
-    n_feats = len(df.columns) - 4
-    print(f"\n{len(df):,} lignes, {n_feats} features -> {out.relative_to(out.parents[2])}")
+    print(f"\n{len(df):,} lignes, {len(df.columns) - 4} features -> {out}")
     print(df.groupby(["split", "Family"]).size().rename("flux").to_string())
+    return df
+
+
+def main():
+    p = argparse.ArgumentParser(description="Nettoie les CSV de CIC-IDS2017.")
+    p.add_argument("--context", action="store_true", help="ajoute les features de contexte (TrafficLabelling)")
+    args = p.parse_args()
+    if args.context:
+        build(RAW_DIR_CTX, PROCESSED_CTX, context=True)
+    else:
+        build(RAW_DIR, PROCESSED)
 
 
 if __name__ == "__main__":

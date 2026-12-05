@@ -2,7 +2,7 @@
 
 Toutes les attaques sont absentes de l'entraînement : chacune est évaluée comme un zero-day.
 
-Usage : python -m src.baselines.autoencoder [--epochs 30] [--batch-size 1024] [--lr 1e-3] [--target-fpr 0.01]
+Usage : zeroday-ai baseline-ae [--epochs 30] [--batch-size 1024] [--lr 1e-3] [--target-fpr 0.01]
 """
 import argparse
 import time
@@ -10,9 +10,9 @@ import time
 import joblib
 import torch
 
-from src.common import MODELS, SEED, get_splits, load_processed, make_transformer, pick_device
-from src.evaluate import evaluate_scores
-from src.models.autoencoder import AutoEncoder
+from zeroday_ai.common import MODELS, SEED, get_splits, load_processed, make_transformer, pick_device
+from zeroday_ai.evaluate import evaluate_scores
+from zeroday_ai.models.autoencoder import AutoEncoder
 
 
 def main():
@@ -30,7 +30,10 @@ def main():
 
     X_tr, X_va, X_te, meta = get_splits(load_processed())
     tf = make_transformer().fit(X_tr)
-    to_t = lambda a: torch.from_numpy(tf.transform(a)).to(device)
+
+    def to_t(a):
+        return torch.from_numpy(tf.transform(a)).to(device)
+
     X_tr, X_va, X_te = to_t(X_tr), to_t(X_va), to_t(X_te)
     print(f"train {len(X_tr):,} | val {len(X_va):,} (bénin) | test {len(X_te):,}")
 

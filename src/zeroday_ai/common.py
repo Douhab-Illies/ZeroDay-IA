@@ -1,4 +1,5 @@
 """Chemins, chargement des données et transformation des features partagés par tous les scripts."""
+import os
 from pathlib import Path
 
 import numpy as np
@@ -6,7 +7,20 @@ import pandas as pd
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import FunctionTransformer, StandardScaler
 
-ROOT = Path(__file__).resolve().parents[1]
+
+def _project_root() -> Path:
+    """Dossier du projet (CSV/, data/, results/, models/).
+
+    ZERODAY_HOME s'il est défini ; sinon la racine du dépôt (installation éditable) ;
+    sinon le dossier courant.
+    """
+    if "ZERODAY_HOME" in os.environ:
+        return Path(os.environ["ZERODAY_HOME"]).resolve()
+    repo = Path(__file__).resolve().parents[2]
+    return repo if (repo / "pyproject.toml").exists() else Path.cwd()
+
+
+ROOT = _project_root()
 RAW_DIR = ROOT / "CSV" / "MachineLearningCVE"
 PROCESSED = ROOT / "data" / "processed" / "cicids2017.parquet"
 RAW_DIR_CTX = ROOT / "CSV" / "TrafficLabelling "   # le nom du dossier d'origine finit par un espace
@@ -21,7 +35,7 @@ META_COLS = ["Label", "Family", "Day", "split"]
 def load_processed(context=False) -> pd.DataFrame:
     path = PROCESSED_CTX if context else PROCESSED
     if not path.exists():
-        raise SystemExit(f"Données absentes : lance d'abord `python -m src.preprocess{' --context' * context}`.")
+        raise SystemExit(f"Données absentes : lance d'abord `zeroday-ai preprocess{' --context' * context}`.")
     return pd.read_parquet(path)
 
 

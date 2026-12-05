@@ -1,5 +1,10 @@
 # ZeroDay-AI
 
+[![CI](https://github.com/Douhab-Illies/ZeroDay-IA/actions/workflows/ci.yml/badge.svg)](https://github.com/Douhab-Illies/ZeroDay-IA/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/python-3.10%2B-blue)
+![PyTorch](https://img.shields.io/badge/PyTorch-2.x-ee4c2c)
+[![Licence MIT](https://img.shields.io/badge/licence-MIT-green)](LICENSE)
+
 Détection d'attaques réseau **jamais vues** (zero-day) par deep learning et apprentissage automatique,
 sur le dataset [CIC-IDS2017](https://www.unb.ca/cic/datasets/ids-2017.html).
 
@@ -33,11 +38,16 @@ Détails, comparaison des variantes et limites : [docs/resultats.md](docs/result
 
 ## Installation
 
-Il faut Python 3.11 ou plus récent. Un GPU Apple (MPS) ou CUDA est utilisé s'il est présent, sinon le CPU.
+Il faut Python 3.10 ou plus récent. Un GPU Apple (MPS) ou CUDA est utilisé s'il est présent, sinon le CPU.
 
 ```bash
-make setup
+git clone git@github.com:Douhab-Illies/ZeroDay-IA.git
+cd ZeroDay-IA
+make setup        # environnement virtuel, dépendances, commande zeroday-ai
 ```
+
+`make setup` installe les versions exactes testées (`requirements.txt`), puis le projet lui-même
+(`pip install -e ".[dev]"`, défini dans `pyproject.toml`).
 
 Téléchargez ensuite [CIC-IDS2017](https://www.unb.ca/cic/datasets/ids-2017.html) (`MachineLearningCSV.zip`
 et `GeneratedLabelledFlows.zip`) et placez les CSV ainsi :
@@ -54,32 +64,46 @@ CSV/
 make all          # tout le pipeline (~30 min sur Apple M5)
 ```
 
-Ou étape par étape :
+Ou étape par étape, avec la commande `zeroday-ai` (dans `.venv/bin/`, ou directement après `source .venv/bin/activate`) :
 
 | Commande | Rôle | Sortie |
 |---|---|---|
-| `make data` | nettoyage des CSV et features de contexte | `data/processed/` |
-| `make baselines` | Isolation Forest et autoencodeur | `results/` |
-| `make lofo` | évaluation zero-day des 4 variantes | `results/zeroday_ai_lofo*` |
-| `make train` | modèle final | `models/ZeroDay-AI/` |
-| `make figures` | copie des figures clés | `docs/figures/` |
+| `zeroday-ai preprocess [--context]` | nettoyage des CSV (et features de contexte) | `data/processed/` |
+| `zeroday-ai baseline-iforest` | baseline Isolation Forest | `results/` |
+| `zeroday-ai baseline-ae` | baseline autoencodeur | `results/` |
+| `zeroday-ai lofo [--no-context] [--no-ports]` | évaluation zero-day | `results/zeroday_ai_lofo*` |
+| `zeroday-ai train --no-ports` | modèle final | `models/ZeroDay-AI/` |
+| `zeroday-ai predict fichier.csv` | analyse d'un CSV de flux | `results/predictions.csv` |
 
-Analyser un fichier de flux (format TrafficLabelling, avec IP et timestamp) :
+`zeroday-ai <commande> --help` détaille les options. Exemple d'analyse (format TrafficLabelling, avec IP et timestamp) :
 
 ```bash
-.venv/bin/python -m src.zeroday_ai.predict "CSV/TrafficLabelling /Friday-WorkingHours-Afternoon-PortScan.pcap_ISCX.csv"
-# -> results/predictions.csv : alerte, score global et score de chaque composant pour chaque flux
+zeroday-ai predict "CSV/TrafficLabelling /Friday-WorkingHours-Afternoon-PortScan.pcap_ISCX.csv"
+# 286,467 flux analysés | 160,882 alertes (56.16%)
+# BENIGN    127537 flux   1952 alertes   1.5%
+# PortScan  158930 flux 158930 alertes 100.0%
 ```
+
+Le fichier `results/predictions.csv` donne, pour chaque flux, l'alerte, le score global et le score de chaque composant.
+
+## Tests
+
+```bash
+make test         # 62 tests, environ 5 secondes
+make lint         # style du code (ruff)
+```
+
+Les tests utilisent de petites données synthétiques et n'ont pas besoin du dataset. Ils couvrent le
+nettoyage (chaque défaut connu de CIC-IDS2017), les features de contexte, la calibration, la fusion,
+l'entraînement complet de ZeroDay-AI, la sauvegarde et le rechargement, l'évaluation et la commande
+`zeroday-ai`. GitHub Actions les lance à chaque push, sous Python 3.10 et 3.12.
 
 ## Structure
 
 ```
-├── docs/
-│   ├── methodologie.md     données, nettoyage, features, modèle, protocole d'évaluation
-│   ├── resultats.md        résultats détaillés et limites
-│   └── figures/
-├── src/
-│   ├── preprocess.py       nettoyage des CSV (python -m src.preprocess [--context])
+├── src/zeroday_ai/
+│   ├── cli.py              commande zeroday-ai
+│   ├── preprocess.py       nettoyage des CSV
 │   ├── context.py          features de contexte (fenêtres de 1 et 5 min)
 │   ├── evaluate.py         seuil, métriques, matrices de confusion, courbes ROC
 │   ├── common.py           chemins, chargement, transformation des features
@@ -88,21 +112,34 @@ Analyser un fichier de flux (format TrafficLabelling, avec IP et timestamp) :
 │   ├── baselines/
 │   │   ├── isolation_forest.py
 │   │   └── autoencoder.py
-│   └── zeroday_ai/
-│       ├── data.py         features du modèle, découpage, échantillonnage équilibré
+│   └── detector/           le modèle ZeroDay-AI
+│       ├── data.py         features, découpage, échantillonnage équilibré
 │       ├── model.py        classe ZeroDayAI : composants, calibration, fusion, sauvegarde
 │       ├── lofo.py         évaluation zero-day (leave-one-family-out)
 │       ├── train.py        entraînement du modèle final
 │       └── predict.py      analyse d'un CSV
+├── tests/                  tests pytest (données synthétiques)
+├── docs/
+│   ├── methodologie.md     données, nettoyage, features, modèle, protocole d'évaluation
+│   ├── resultats.md        résultats détaillés et limites
+│   └── figures/
+├── .github/workflows/ci.yml
+├── pyproject.toml          métadonnées, dépendances, commande zeroday-ai, config pytest/ruff
+├── requirements.txt        versions exactes testées
 ├── Makefile
-└── requirements.txt
+└── LICENSE                 MIT
 ```
 
 Ne sont pas versionnés (voir `.gitignore`) : `CSV/` (dataset brut), `data/` (données nettoyées),
-`results/` et `models/` (régénérés par `make all`).
+`results/` et `models/` (régénérés par `make all`). Pour utiliser un autre dossier de travail,
+définissez la variable d'environnement `ZERODAY_HOME`.
 
 ## Références
 
 - I. Sharafaldin, A. H. Lashkari, A. A. Ghorbani. *Toward Generating a New Intrusion Detection Dataset
   and Intrusion Traffic Characterization*. ICISSP 2018. (CIC-IDS2017)
 - L. Ruff et al. *Deep Semi-Supervised Anomaly Detection*. ICLR 2020. (Deep SAD)
+
+## Licence
+
+[MIT](LICENSE), © 2026 Illies Douhab.

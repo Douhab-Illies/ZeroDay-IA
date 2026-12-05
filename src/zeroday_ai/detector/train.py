@@ -4,17 +4,17 @@ La combinaison de composants est celle retenue par l'évaluation zero-day (lofo.
 L'évaluation ici porte sur des flux de test jamais vus, mais de familles connues : la performance
 zero-day, elle, se lit dans results/zeroday_ai_lofo.*
 
-Usage : python -m src.zeroday_ai.train [--no-context] [--no-ports] [--fusion autoencoder,gbm] [--out ...]
+Usage : zeroday-ai train [--no-context] [--no-ports] [--fusion autoencoder,gbm] [--out ...]
 """
 import argparse
 import json
 
 import numpy as np
 
-from src.common import MODELS, RESULTS, SEED
-from src.evaluate import evaluate_scores
-from src.zeroday_ai.data import balanced_attack_index, load_dataset, variant_tag
-from src.zeroday_ai.model import COMPONENTS, ZeroDayAI
+from zeroday_ai.common import MODELS, RESULTS, SEED
+from zeroday_ai.detector.data import balanced_attack_index, load_dataset, variant_tag
+from zeroday_ai.detector.model import COMPONENTS, ZeroDayAI
+from zeroday_ai.evaluate import evaluate_scores
 
 
 def main():
