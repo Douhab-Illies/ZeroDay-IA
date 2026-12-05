@@ -14,6 +14,17 @@ ZeroDay-AI combine :
 - des **features de contexte**, qui décrivent le comportement de chaque machine sur 1 et 5 minutes
   (ports et hôtes contactés, sources visant une même cible…).
 
+## En résumé
+
+1. **Sur le réseau où il a appris**, ZeroDay-AI détecte 99,6 % des flux d'attaques qu'il n'a jamais
+   vues, pour 1 % de fausses alertes. Le point faible est Bot, une attaque discrète.
+2. **Sur un nouveau réseau**, il ne fonctionne pas tel quel : chaque réseau a son propre trafic
+   « normal ». Il faut régler son seuil, et idéalement lui faire réapprendre ce trafic normal. Il suffit
+   pour ça d'enregistrer du trafic local, sans rien étiqueter.
+3. **Les features de contexte** (comportement d'une machine sur 1 et 5 minutes) sont ce qui se
+   transpose le mieux d'un réseau à l'autre. Sur un DDoS jamais vu et un réseau jamais vu, elles font
+   passer la détection de 88 % à 100 %.
+
 ## Résultats
 
 Évaluation **leave-one-family-out** : pour chaque famille d'attaques, le modèle est entraîné sans
@@ -165,6 +176,7 @@ l'entraînement complet de ZeroDay-AI, la sauvegarde et le rechargement, l'éval
 ├── pyproject.toml          métadonnées, dépendances, commande zeroday-ai, config pytest/ruff
 ├── requirements.txt        versions exactes testées
 ├── Makefile
+├── CHANGELOG.md          historique des versions
 └── LICENSE                 MIT
 ```
 

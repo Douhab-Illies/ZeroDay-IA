@@ -5,6 +5,15 @@ Tous les chiffres viennent de `make all`. Les fichiers détaillés sont dans
 vise **1 % de faux positifs**, fixé sur du bénin uniquement. Le taux mesuré sur le bénin de test
 reste entre 0,97 % et 1,03 % dans toutes les configurations.
 
+## En résumé
+
+| Question | Réponse | Section |
+|---|---|---|
+| Détecte-t-il une famille d'attaques jamais vue, sur le réseau où il a appris ? | Oui : 99,6 % des flux, 86,9 % en moyenne par famille. Bot reste à 6 %. | 1 |
+| Qu'apportent le contexte et les ports ? | Le contexte est décisif (PortScan, BruteForce). Les ports aidaient surtout par des raccourcis propres au dataset : le modèle final s'en passe. | 2 |
+| Fonctionne-t-il sur un autre réseau (CSE-CIC-IDS2018) ? | Pas tel quel (36 à 61 % de fausses alertes). Après réapprentissage du trafic normal local : 66 % de détection, 88 % hors HOIC et Infiltration. | 6 |
+| Le contexte aide-t-il sur un autre réseau ? | Oui : sur un DDoS jamais vu, 88 % sans contexte, 100 % avec. Mais une seule attaque, bruyante, a pu être testée. | 6 bis |
+
 ## 1. Détection zero-day du modèle final
 
 Configuration retenue : contexte oui, ports non, fusion autoencodeur + gradient boosting par somme.

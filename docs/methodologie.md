@@ -26,6 +26,8 @@ Les CSV doivent être placés dans `CSV/`, qui n'est pas versionné :
 |---|---|---|
 | `CSV/MachineLearningCVE/` | 78 features par flux et le label | les baselines |
 | `CSV/TrafficLabelling /` | les mêmes features, plus Flow ID, IP, ports, protocole et timestamp | ZeroDay-AI (features de contexte) |
+| `CSV/CSE-CIC-IDS2018/` | CSE-CIC-IDS2018, un CSV par type d'attaque, sans IP ni timestamp | test inter-réseaux, features par flux |
+| `CSV/CSE-CIC-IDS2018-officiel/` | CSE-CIC-IDS2018, un CSV par jour ; IP seulement le 20/02/2018 | test inter-réseaux avec contexte |
 
 Le nom `TrafficLabelling ` se termine par un espace dans l'archive d'origine. Le code en tient compte.
 
