@@ -15,6 +15,9 @@ Erreurs d'étiquetage : une partie du trafic « BENIGN » de CIC-IDS2017 est en 
 (surtout le jeudi, 15 % du bénin, et le vendredi, 8 %). Les fausses alertes sont donc aussi données
 hors trafic « bénin » dont la source contacte au moins SCAN_PORTS ports différents en une minute.
 
+Seuil adaptatif (detector/adaptive.py) : pour le modèle final, le jour testé est aussi rejoué minute
+par minute avec un seuil recalculé sur les 3 heures précédentes, sans étiquette.
+
 Usage : zeroday-ai days [--quick] [--no-context]
 """
 import argparse
@@ -26,6 +29,7 @@ import pandas as pd
 from sklearn.metrics import roc_auc_score
 
 from zeroday_ai.common import RESULTS, SEED
+from zeroday_ai.detector.adaptive import AdaptiveThreshold
 from zeroday_ai.detector.data import balanced_attack_index, load_dataset, variant_tag
 from zeroday_ai.detector.model import ZeroDayAI
 
@@ -41,8 +45,13 @@ VARIANTS = {
 }
 
 
-def run_day(X, feats, lab, fam, day, held, scanlike, seed=SEED, quick=False, cap=20_000):
-    """Entraîne sans le jour `held`, teste sur ce jour. Renvoie les lignes de résultats."""
+def run_day(X, feats, lab, fam, day, held, scanlike, minute=None, seed=SEED, quick=False, cap=20_000,
+            save_scores=None):
+    """Entraîne sans le jour `held`, teste sur ce jour. Renvoie les lignes de résultats.
+
+    save_scores : dossier où écrire les surprises de chaque connexion testée et du bénin de référence,
+    avec leur minute (pour étudier un seuil adaptatif sans réentraîner).
+    """
     benign = lab == "BENIGN"
     rng = np.random.default_rng(seed)
     other = np.flatnonzero(benign & (day != held))
@@ -65,6 +74,16 @@ def run_day(X, feats, lab, fam, day, held, scanlike, seed=SEED, quick=False, cap
     model.calibrate(X[b_va])
     S_b = model.surprisals(X[b_te])
     S_a = model.surprisals(X[test_att]) if len(test_att) else None
+    if save_scores is not None and minute is not None:
+        save_scores.mkdir(parents=True, exist_ok=True)
+        ref = b_va[~(np.random.default_rng(SEED).random(len(b_va)) < 0.5)]    # moitié B de calibrate()
+        te = np.r_[b_te, test_att]
+        np.savez_compressed(
+            save_scores / f"{held}.npz",
+            **{f"test_{k}": np.r_[S_b[k], S_a[k]] if S_a is not None else S_b[k] for k in S_b},
+            **{f"ref_{k}": v for k, v in model.val_ref.items()},
+            test_minute=minute[te], test_benign=lab[te] == "BENIGN", test_family=fam[te].astype(str),
+            test_scanlike=scanlike[te], ref_minute=minute[ref], ref_day=day[ref].astype(str))
 
     rows = []
     for name, (comps, mode) in VARIANTS.items():
@@ -83,8 +102,33 @@ def run_day(X, feats, lab, fam, day, held, scanlike, seed=SEED, quick=False, cap
             for f in np.unique(fam[test_att]):
                 m = fam[test_att] == f
                 row["families"][f] = {"n": int(m.sum()), "detection": float((sa[m] > thr).mean())}
+        if name == list(VARIANTS)[-1] and minute is not None:          # modèle final seulement
+            row.update(adaptive_eval(model, comps, mode, S_b, S_a, b_te, test_att, b_va, minute, day,
+                                     fam, scanlike))
         rows.append(row)
     return rows
+
+
+def adaptive_eval(model, comps, mode, S_b, S_a, b_te, test_att, b_va, minute, day, fam, scanlike):
+    """Rejoue le jour testé avec le seuil adaptatif (référence : moitié B du bénin de validation)."""
+    ref_idx = b_va[~(np.random.default_rng(SEED).random(len(b_va)) < 0.5)]     # moitié B de calibrate()
+    ref_key = np.array([DAYS.index(d) for d in day[ref_idx]]) * 10_000 + minute[ref_idx]
+    ada = AdaptiveThreshold(model.fuse(model.val_ref, comps, mode), ref_key, model.target_fpr)
+    te = np.r_[b_te, test_att] if S_a is not None else b_te
+    s = model.fuse(S_b, comps, mode)
+    if S_a is not None:
+        s = np.r_[s, model.fuse(S_a, comps, mode)]
+    alert = s > ada.thresholds(s, minute[te])
+    nb = len(b_te)
+    clean = ~scanlike[b_te]
+    out = {"adaptive_fpr": float(alert[:nb].mean()), "adaptive_fpr_hors_scans": float(alert[:nb][clean].mean()),
+           "adaptive_families": {}}
+    if S_a is not None:
+        fa = fam[test_att]
+        out["adaptive_detection"] = float(alert[nb:].mean())
+        for f in np.unique(fa):
+            out["adaptive_families"][f] = float(alert[nb:][fa == f].mean())
+    return out
 
 
 def main():
@@ -92,6 +136,8 @@ def main():
     p.add_argument("--quick", action="store_true")
     p.add_argument("--no-context", action="store_true")
     p.add_argument("--ports", action="store_true", help="avec les catégories de port (défaut : sans)")
+    p.add_argument("--save-scores", action="store_true",
+                   help="garde les surprises par connexion dans results/days_scores/ (étude du seuil adaptatif)")
     args = p.parse_args()
     t0 = time.time()
     df, feats = load_dataset(context=not args.no_context, ports=args.ports)
@@ -103,7 +149,9 @@ def main():
     rows = []
     for held in DAYS:
         print(f"\n== Jour mis de côté : {JOURS[held]} ==")
-        r = run_day(X, feats, lab, fam, day, held, scanlike, quick=args.quick)
+        r = run_day(X, feats, lab, fam, day, held, scanlike,
+                    df["Minute"].to_numpy() if "Minute" in df else None, quick=args.quick,
+                    save_scores=RESULTS / "days_scores" if args.save_scores else None)
         rows += r
         for x in r:
             fams = ", ".join(f"{f} {v['detection']:.1%}" for f, v in x["families"].items())
@@ -120,6 +168,16 @@ def main():
     print(fpr.to_string(float_format="{:.2%}".format))
     print("\n======== Idem, hors bénin qui ressemble à un scan ========")
     print(clean.assign(**{"part du bénin écartée": share.to_numpy()}).to_string(float_format="{:.2%}".format))
+    ada = res.dropna(subset=["adaptive_fpr"]).set_index("day").loc[DAYS]
+    print(f"\n======== {list(VARIANTS)[-1]} : seuil fixe ou adaptatif ========")
+    print(pd.DataFrame({
+        "fixe": ada.fpr, "adaptatif": ada.adaptive_fpr,
+        "fixe, hors scans": ada.fpr_hors_scans, "adaptatif, hors scans": ada.adaptive_fpr_hors_scans,
+    }).rename(index=JOURS).to_string(float_format="{:.2%}".format))
+    for d, x in ada.iterrows():
+        if x["adaptive_families"]:
+            print(f"  {JOURS[d]:<9} détection fixe / adaptatif : " + ", ".join(
+                f"{f} {x['families'][f]['detection']:.1%} / {v:.1%}" for f, v in x["adaptive_families"].items()))
     fam_rows = [{"family": f, "variant": x["variant"], "detection": v["detection"], "n": v["n"]}
                 for x in rows for f, v in x["families"].items()]
     det = pd.DataFrame(fam_rows).pivot(index="family", columns="variant", values="detection")

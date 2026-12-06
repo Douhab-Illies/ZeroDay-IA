@@ -10,6 +10,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from zeroday_ai.detector.adaptive import AdaptiveThreshold
 from zeroday_ai.detector.model import ZeroDayAI
 from zeroday_ai.detector.predict import prepare
 from zeroday_ai.pcap.flows import FLAG_COLUMNS
@@ -64,6 +65,7 @@ class Analysis:
     threshold: float
     expected_fpr: float | None
     features: np.ndarray      # features du modèle (brutes), alignées sur flows
+    adaptive: bool = False    # seuil recalculé minute par minute (colonne « seuil » de flows)
 
 
 def typical_values(model: ZeroDayAI) -> pd.Series:
@@ -76,7 +78,13 @@ def typical_values(model: ZeroDayAI) -> pd.Series:
     return pd.Series(np.sign(mean) * np.expm1(np.abs(mean)), index=model.features)
 
 
-def analyze(model: ZeroDayAI, flows: pd.DataFrame, threshold: float | None = None) -> Analysis:
+def analyze(model: ZeroDayAI, flows: pd.DataFrame, threshold: float | None = None, adaptive: bool = False,
+            target_fpr: float | None = None) -> Analysis:
+    """Note les connexions et les regroupe en incidents.
+
+    adaptive : seuil recalculé chaque minute sur les 3 heures précédentes de la capture
+    (detector/adaptive.py), à partir du taux de fausses alertes visé (target_fpr).
+    """
     X = prepare(flows.copy(), model.features, hour_fix=False)
     S = model.surprisals(X)
     score = model.fuse(S, model.fusion, model.mode)
@@ -86,10 +94,19 @@ def analyze(model: ZeroDayAI, flows: pd.DataFrame, threshold: float | None = Non
     out["score"] = score
     for k, v in S.items():
         out[f"score_{k}"] = v
-    out["alert"] = score > thr
+    adaptive = adaptive and model.val_ref is not None
+    if adaptive:
+        ref = model.fuse(model.val_ref, model.fusion, model.mode)
+        # la référence garde l'ordre de ses connexions (ordre du temps pour une capture de référence)
+        ada = AdaptiveThreshold(ref, np.arange(len(ref)), target_fpr or model.target_fpr)
+        minutes = ((out.time - out.time.min()).dt.total_seconds() // 60).to_numpy()
+        out["seuil"] = ada.thresholds(score, minutes)
+    else:
+        out["seuil"] = thr
+    out["alert"] = score > out["seuil"]
     fpr = model.expected_fpr(thr) if model.val_ref is not None else None
     ctx = pd.DataFrame(X, columns=model.features, index=out.index)
-    return Analysis(out, build_incidents(out, ctx), thr, fpr, X)
+    return Analysis(out, build_incidents(out, ctx), thr, fpr, X, adaptive)
 
 
 def attack_profile(c: pd.Series, dport: int, n_sources_on_dst: int) -> tuple[str, str]:

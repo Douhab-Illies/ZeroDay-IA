@@ -1,5 +1,19 @@
 # Historique des versions
 
+## 1.6.0
+
+- Seuil adaptatif (`detector/adaptive.py`) : recalculé chaque minute sur les 3 heures précédentes,
+  sans étiquette. Le quart des minutes les plus chargées en alertes est ignoré (une attaque massive ne
+  fait pas monter le seuil) et la hausse est limitée à 2 par heure (attaque longue en début de
+  fenêtre). Sur le découpage par jour : 1,7 % de fausses alertes en moyenne au lieu de 2,8 %, aucune
+  attaque perdue sauf Bot (38,9 % au lieu de 46,8 %, contre 20,4 % pour le meilleur seuil fixe au même
+  taux). Un quantile glissant simple, lui, se fait piéger (DoS 6,6 %).
+- `zeroday-ai days` compare seuil fixe et adaptatif ; `--save-scores` garde les surprises par
+  connexion pour étudier d'autres règles sans réentraîner.
+- Démo : interrupteur « Seuil adaptatif » (captures de plus de 30 minutes).
+- La minute de chaque connexion est gardée comme métadonnée (`Minute`, jamais une feature) ; le jeu
+  de données est par ailleurs identique.
+
 ## 1.5.0
 
 - Variabilité mesurée : `zeroday-ai lofo --seeds 42 1 2 3 4` refait découpage et entraînement pour

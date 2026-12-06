@@ -25,7 +25,9 @@ ZeroDay-AI combine :
    vues, pour 1 % de fausses alertes (89,0 % ± 1,2 en moyenne par famille, sur 5 entraînements). Le
    point faible est Bot, une attaque discrète, passé de 6 % à environ 25 % grâce aux features de
    persistance et à l'autoencodeur de comportement. Sur une journée entière jamais vue, les attaques
-   restent détectées mais le seuil dérive (2 à 5 % de fausses alertes) : il faut le recalibrer.
+   restent détectées mais un seuil fixe dérive (2 à 5 % de fausses alertes). Un **seuil adaptatif**,
+   recalculé chaque minute sur les 3 dernières heures sans étiquette, les ramène à 1,7 % en moyenne
+   sans perdre d'attaque.
 2. **Sur un nouveau réseau**, il ne fonctionne pas tel quel : chaque réseau a son propre trafic
    « normal ». Il faut régler son seuil, et idéalement lui faire réapprendre ce trafic normal. Il suffit
    pour ça d'enregistrer du trafic local, sans rien étiqueter.
@@ -167,7 +169,7 @@ Ou étape par étape, avec la commande `zeroday-ai` (dans `.venv/bin/`, ou direc
 | `zeroday-ai baseline-iforest` | baseline Isolation Forest | `results/` |
 | `zeroday-ai baseline-ae` | baseline autoencodeur | `results/` |
 | `zeroday-ai lofo [--no-context] [--no-ports] [--seeds 42 1 2 3 4]` | évaluation zero-day (plusieurs graines : moyenne ± écart-type) | `results/zeroday_ai_lofo*` |
-| `zeroday-ai days` | évaluation zero-day avec un jour entier mis de côté | `results/zeroday_ai_days*` |
+| `zeroday-ai days [--save-scores]` | évaluation zero-day avec un jour entier mis de côté, seuil fixe et adaptatif | `results/zeroday_ai_days*` |
 | `zeroday-ai train --no-ports` | modèle final | `models/ZeroDay-AI/` |
 | `zeroday-ai predict fichier.csv` | analyse d'un CSV de flux | `results/predictions.csv` |
 | `zeroday-ai preprocess --cic2018` | nettoyage de CSE-CIC-IDS2018 | `data/processed/` |
@@ -212,7 +214,7 @@ seuil. Détails, validation de l'extraction des flux et limites : [docs/demo.md]
 ## Tests
 
 ```bash
-make test         # 106 tests, environ 10 secondes
+make test         # 113 tests, environ 10 secondes
 make lint         # style du code (ruff)
 ```
 
@@ -251,6 +253,7 @@ push, sous Python 3.10 et 3.12.
 │       ├── model.py        classe ZeroDayAI : autoencodeurs, GBM, calibration, fusion, sauvegarde
 │       ├── lofo.py         évaluation zero-day (leave-one-family-out), plusieurs graines
 │       ├── days.py         évaluation zero-day, un jour entier mis de côté
+│       ├── adaptive.py     seuil adaptatif (recalculé chaque minute sur le trafic récent)
 │       ├── train.py        entraînement du modèle final
 │       ├── cross_dataset.py test inter-réseaux (2017 -> 2018)
 │       ├── ctu13.py        test sur de vrais botnets (CTU-13, 13 scénarios)

@@ -33,7 +33,7 @@ RESULTS = ROOT / "results"
 MODELS = ROOT / "models"
 SEED = 42
 
-META_COLS = ["Label", "Family", "Day", "split"]
+META_COLS = ["Label", "Family", "Day", "Minute", "split"]
 
 
 def load_processed(context=False) -> pd.DataFrame:

@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 
 from zeroday_ai.common import (
+    META_COLS,
     PROCESSED,
     PROCESSED_2018,
     PROCESSED_2018_CTX,
@@ -24,7 +25,7 @@ from zeroday_ai.common import (
     RAW_DIR_CTX,
     SEED,
 )
-from zeroday_ai.context import ID_COLS, add_context_features
+from zeroday_ai.context import ID_COLS, add_context_features, parse_timestamp
 
 FAMILY = {
     "BENIGN": "BENIGN",
@@ -54,13 +55,15 @@ def load_file(path, context=False) -> pd.DataFrame:
     df.columns = df.columns.str.strip()
     if context:
         df = df.dropna(subset=["Flow ID"])  # le CSV du jeudi matin contient ~290 000 lignes vides
+        # minute de la journée : métadonnée (ordre temporel), jamais une feature
+        df["Minute"] = parse_timestamp(df["Timestamp"])[1].astype(np.float32)
         df = add_context_features(df).drop(columns=ID_COLS)
     # "Fwd Header Length" est présent deux fois : pandas renomme la copie en "Fwd Header Length.1"
     dup = [c for c in df.columns if c.endswith(".1") and c[:-2] in df.columns]
     df = df.drop(columns=dup)
     df["Label"] = df["Label"].astype(str).map(clean_label)
     df["Day"] = path.name.split("-")[0]
-    feats = df.columns.difference(["Label", "Day"])
+    feats = df.columns.difference(["Label", "Day", "Minute"])
     df[feats] = df[feats].apply(pd.to_numeric, errors="coerce").astype(np.float32)
     return df
 
@@ -74,7 +77,7 @@ def build(raw_dir: Path, out: Path, context=False) -> pd.DataFrame:
     n0 = len(df)
     print(f"{n0:,} lignes chargées depuis {len(files)} fichiers")
 
-    feats = df.columns.difference(["Label", "Day"])
+    feats = df.columns.difference(["Label", "Day", "Minute"])
     df[feats] = df[feats].replace([np.inf, -np.inf], np.nan)
     df = df.dropna(subset=feats)
     print(f"  - {n0 - len(df):,} lignes avec Inf/NaN supprimées")
@@ -110,7 +113,7 @@ def build(raw_dir: Path, out: Path, context=False) -> pd.DataFrame:
     out.parent.mkdir(parents=True, exist_ok=True)
     df.to_parquet(out, index=False)
 
-    print(f"\n{len(df):,} lignes, {len(df.columns) - 4} features -> {out}")
+    print(f"\n{len(df):,} lignes, {len(df.columns.difference(META_COLS))} features -> {out}")
     print(df.groupby(["split", "Family"]).size().rename("flux").to_string())
     return df
 

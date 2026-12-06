@@ -87,6 +87,9 @@ st.sidebar.subheader("Sensibilité")
 sens = st.sidebar.segmented_control("Sensibilité", list(SENSITIVITY), default="Normale",
                                     label_visibility="collapsed") or "Normale"
 st.sidebar.caption("Trafic normal signalé à tort : 0,1 %, 1 % ou 5 %.")
+adaptive = st.sidebar.toggle("Seuil adaptatif", help="Le seuil est recalculé chaque minute sur les 3 heures "
+                             "précédentes de la capture, pour suivre l'évolution du trafic normal. Utile "
+                             "pour les captures de plus d'une heure.")
 st.sidebar.subheader("Trafic de référence")
 reference = st.sidebar.file_uploader("Capture de trafic normal de ton réseau", type=["pcap", "pcapng", "cap"],
                                      key="ref", help="Le seuil d'alerte est alors réglé sur ce trafic, "
@@ -142,7 +145,7 @@ if reference is not None:
     model = calibrated_model(reference.getvalue(), ref_flows)
 threshold = model.threshold_for(model.fusion, model.mode, SENSITIVITY[sens])
 ui.skeleton(loading, "Analyse des connexions…")
-res = analyze(model, flows, threshold)
+res = analyze(model, flows, threshold, adaptive=adaptive, target_fpr=SENSITIVITY[sens])
 loading.empty()
 f, inc = res.flows, res.incidents
 
@@ -157,6 +160,15 @@ ui.stats([
     ("En alerte", fmt_int(n_alert), f"{f.alert.mean():.1%}".replace(".", ",").replace("%", "\u202f%"), n_alert > 0),
     ("Incidents", fmt_int(len(inc)), None, len(inc) > 0),
 ])
+if res.adaptive:
+    span = f.time.max() - f.time.min()
+    if span < pd.Timedelta(minutes=31):
+        ui.note("Seuil adaptatif : la capture dure moins de 30 minutes, il faut au moins 30 minutes "
+                "d'historique pour le recalculer. Le seuil reste fixe.", kind="info")
+    else:
+        lo, hi = (f"{v:.2f}".replace(".", ",") for v in (f.seuil.min(), f.seuil.max()))
+        ui.note(f"Seuil adaptatif : recalculé chaque minute, entre <strong>{lo}</strong> et "
+                f"<strong>{hi}</strong> selon l'heure.", kind="check")
 if reference is None:
     ui.note("Seuil appris sur le réseau d'entraînement (CIC-IDS2017). Sur un autre réseau, une partie du "
             "trafic normal peut être signalée : ajoute un <strong>trafic de référence</strong> dans la barre "
@@ -236,7 +248,8 @@ names = {"autoencoder": "autoencodeur", "behavior": "comportement", "gbm": "clas
 comp = f.loc[sel, [f"score_{c}" for c in model.fusion]].median()
 st.caption("Surprise médiane par composant : "
            + ", ".join(f"{names.get(k.removeprefix('score_'), k)} {v:.1f}".replace(".", ",") for k, v in comp.items())
-           + ". Seuil sur la somme : " + f"{res.threshold:.2f}".replace(".", ",") + ".")
+           + (". Seuil sur la somme (médiane pendant l'incident) : " if res.adaptive else ". Seuil sur la somme : ")
+           + f"{f.loc[sel, 'seuil'].median():.2f}".replace(".", ",") + ".")
 
 st.download_button("Exporter les connexions notées (CSV)", f.drop(columns=["time"]).to_csv(index=False).encode(),
                    file_name=f"{Path(name).stem}_zeroday.csv", icon=":material/download:")

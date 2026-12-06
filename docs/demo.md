@@ -55,6 +55,14 @@ sur les features de contexte
 **Sensibilité** : taux de fausses alertes visé, 0,1 %, 1 % ou 5 %. Il est mesuré sur le trafic normal
 de référence.
 
+**Seuil adaptatif** (interrupteur dans la barre latérale) : le seuil est recalculé chaque minute à
+partir des 3 heures précédentes de la capture, pour suivre l'évolution du trafic normal au fil de la
+journée. Il faut au moins 30 minutes d'historique : sur une capture plus courte (comme les deux
+exemples), le seuil reste fixe et la page le signale. Une attaque massive ne fait pas monter le seuil :
+le quart des minutes les plus chargées en alertes est ignoré, et la hausse du seuil est limitée
+(`src/zeroday_ai/detector/adaptive.py` ; mesures dans les
+[résultats, section 1 ter](resultats.md#1-ter-un-jour-entier-mis-de-côté)).
+
 **Adapter au réseau** : on peut charger une capture de trafic normal du réseau analysé. Le seuil est
 alors réglé sur ce trafic, au lieu de celui de CIC-IDS2017. C'est ce que recommandent les tests
 inter-réseaux ([résultats, section 6](resultats.md#6-test-sur-un-autre-réseau--cse-cic-ids2018)) : sans
@@ -100,4 +108,5 @@ La commande `zeroday-ai flows capture.pcap` exporte ces flux en CSV, au format d
   SSH…). CSE-CIC-IDS2018 les étiquette « normales », mais ce sont des scans, et le modèle les signale.
 - **Point de vue de la capture** : les features de contexte ne comptent que les connexions présentes
   dans le fichier. Une capture prise sur une seule machine ne voit pas le reste du réseau.
-- **Temps réel** : l'application analyse un fichier complet, pas un flux en direct.
+- **Temps réel** : l'application analyse un fichier complet, pas un flux en direct. Le seuil adaptatif
+  n'utilise pourtant que le passé de chaque minute : il fonctionnerait tel quel sur un flux en direct.

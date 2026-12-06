@@ -116,3 +116,27 @@ def test_app_explains_unreadable_file(tmp_path, monkeypatch):
     assert not at.exception
     page = " ".join(str(getattr(e, "value", "")) for e in at.main)
     assert "Fichier illisible" in page
+
+
+@pytest.mark.skipif(not (MODELS / "ZeroDay-AI" / "config.json").exists(), reason="modèle entraîné absent")
+def test_app_adaptive_threshold_on_short_capture(tmp_path, monkeypatch):
+    """Seuil adaptatif activé sur une capture de quelques secondes : pas d'erreur, et c'est expliqué."""
+    pytest.importorskip("streamlit")
+    from streamlit.testing.v1 import AppTest
+    from test_pcap import T0, tcp, write_pcap
+
+    pk = []
+    for i, port in enumerate(range(1, 300)):
+        pk.append((T0 + i * 0.01, tcp("10.0.0.9", "10.0.0.2", 40000, port, 0x02)))
+        pk.append((T0 + i * 0.01 + 0.001, tcp("10.0.0.2", "10.0.0.9", port, 40000, 0x14)))
+    demo = tmp_path / "demo"
+    demo.mkdir()
+    write_pcap(demo / "court.pcap", pk)
+    monkeypatch.setenv("ZERODAY_DEMO_DIR", str(demo))
+    at = AppTest.from_file(importlib.util.find_spec("zeroday_ai.demo.app").origin, default_timeout=120)
+    at.run()
+    at.sidebar.toggle[0].set_value(True).run()
+    at.sidebar.selectbox[0].select("court.pcap").run()
+    assert not at.exception
+    page = " ".join(str(getattr(e, "value", "")) for e in at.main)
+    assert "moins de 30 minutes" in page

@@ -170,6 +170,17 @@ attaques testées sont toutes inconnues. Les fausses alertes sont aussi données
 source contacte au moins 100 ports distincts en une minute (`ctx_src_dports_1m` ≥ 100), pour écarter
 les scans de ports étiquetés BENIGN par erreur.
 
+**Seuil adaptatif (`src/zeroday_ai/detector/adaptive.py`)** : évalué dans le découpage par jour. Le jour
+testé (bénin et attaques mêlés, dans l'ordre du temps, à la minute près) est rejoué minute par minute ;
+le seuil de la minute t est calculé sur les connexions des minutes [t − 180, t[. On cherche le seuil
+x tel que la moyenne, sur les minutes de la fenêtre, de la part des connexions au-dessus de x, en
+ignorant le quart des minutes où elle est la plus élevée, soit égale à la même statistique calculée
+sur la référence (moitié B du bénin de validation, découpée dans l'ordre du temps en groupes de la
+taille d'une minute de la fenêtre) au seuil d'origine. Résolution par dichotomie. La hausse du seuil
+est limitée à 2 unités de score par heure. Avant 30 minutes d'historique, le seuil d'origine
+s'applique. Les réglages ont été choisis parmi une dizaine de configurations sur les mêmes jours (biais de
+sélection, section 7).
+
 **Modèle final (`src/zeroday_ai/detector/train.py`)** : entraîné avec toutes les familles. Son évaluation sur
 le test mesure la détection d'**attaques connues** (flux jamais vus, mais de familles connues), pas
 la détection zero-day.
@@ -211,8 +222,9 @@ sont pour eux des zero-days.
   persistance ont été choisies en regardant les résultats du leave-one-family-out, Bot en particulier,
   ce qui rend ces chiffres légèrement optimistes.
 - **Découpage aléatoire** : le bénin d'entraînement et de test vient des mêmes jours. Le découpage
-  par jour (section 6) montre que le seuil dérive sur une journée jamais vue : 2 à 5 % de fausses
-  alertes au lieu de 1 %.
+  par jour (section 6) montre que le seuil fixe dérive sur une journée jamais vue : 2 à 5 % de fausses
+  alertes au lieu de 1 % (1,0 à 2,9 % avec le seuil adaptatif, dont les réglages ont été choisis sur
+  ces mêmes jours).
 - **Erreurs d'étiquetage** : une partie du bénin de CIC-IDS2017 est en réalité un scan de ports (15 %
   du bénin du jeudi, 8 % du vendredi). Dans le découpage aléatoire, ce trafic se retrouve aussi dans le
   bénin d'entraînement, ce qui apprend au modèle qu'un scan peut être normal ; PortScan reste détecté
