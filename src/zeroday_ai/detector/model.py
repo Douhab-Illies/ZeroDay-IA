@@ -67,8 +67,10 @@ class Calibrator:
 
 
 class ZeroDayAI:
-    def __init__(self, features, fusion=COMPONENTS, mode="sum", target_fpr=0.01, device=None, log=print):
+    def __init__(self, features, fusion=COMPONENTS, mode="sum", target_fpr=0.01, device=None, log=print,
+                 seed=SEED):
         assert mode in ("max", "sum"), mode
+        self.seed = seed                      # initialisation des réseaux, échantillonnages, arbres
         self.features = list(features)
         self.fusion = list(fusion)
         self.mode = mode
@@ -105,7 +107,7 @@ class ZeroDayAI:
                                          epochs, bs, lr, patience)
 
     def _train_ae(self, tr, va, name, epochs, bs, lr, patience):
-        torch.manual_seed(SEED)
+        torch.manual_seed(self.seed)
         ae = AutoEncoder(tr.shape[1], **AE_ARCH).to(self.device)
         opt = torch.optim.Adam(ae.parameters(), lr=lr)
         sched = torch.optim.lr_scheduler.ReduceLROnPlateau(opt, factor=0.5, patience=2)
@@ -138,8 +140,8 @@ class ZeroDayAI:
     def fit_supervised(self, Xb, Xa, epochs=12, bs=1024, attack_bs=256, lr=1e-3, eta=1.0,
                        gbm_benign=400_000):
         """Deep SAD + gradient boosting, avec le bénin et les attaques CONNUES (Xa)."""
-        torch.manual_seed(SEED)
-        rng = np.random.default_rng(SEED)
+        torch.manual_seed(self.seed)
+        rng = np.random.default_rng(self.seed)
         tb, ta = self._t(Xb), self._t(Xa)
 
         # --- Deep SAD
@@ -178,7 +180,7 @@ class ZeroDayAI:
         self.gbm = HistGradientBoostingClassifier(
             max_iter=400, learning_rate=0.1, max_leaf_nodes=63, l2_regularization=1.0,
             class_weight="balanced", early_stopping=True, validation_fraction=0.1,
-            n_iter_no_change=20, random_state=SEED,
+            n_iter_no_change=20, random_state=self.seed,
         ).fit(Xg, yg)
         self.log(f"  [GBM] {self.gbm.n_iter_} arbres | {time.time() - t0:.1f}s")
 

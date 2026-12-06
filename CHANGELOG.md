@@ -1,5 +1,20 @@
 # Historique des versions
 
+## 1.5.0
+
+- Variabilité mesurée : `zeroday-ai lofo --seeds 42 1 2 3 4` refait découpage et entraînement pour
+  chaque graine. Modèle final : 89,0 % ± 1,2 de moyenne par famille, Bot 24 % ± 9 ; le composant de
+  comportement améliore Bot à chaque graine (+8 à +18 points). Graine réglable dans `ZeroDayAI`.
+- Découpage par jour : `zeroday-ai days` entraîne sur 4 jours et teste sur le cinquième. Familles du
+  jour détectées (Bot 47 %), mais 2 à 5 % de fausses alertes au lieu de 1 % : le seuil doit être
+  recalibré. Mise en évidence de scans de ports étiquetés BENIGN dans CIC-IDS2017 (15 % du bénin du
+  jeudi), et fausses alertes données aussi hors de ce trafic.
+- CTU-13 complet : `zeroday-ai ctu13 --scenario all` teste les 13 scénarios (7 botnets) avec les
+  machines infectées de chaque README. Détection médiane 9,6 % (pondérée 27,3 %), de 0 à 92 % selon
+  le botnet, fausses alertes ≤ 0,6 % ; v1.2 : médiane 3,0 %. Classement de plusieurs machines infectées.
+- Captures `.bz2` lues sans décompression, connexions mises en cache en parquet, captures coupées au
+  milieu d'un paquet acceptées ; un scénario en échec n'arrête plus les autres.
+
 ## 1.4.0
 
 - Test sur un vrai botnet jamais vu : CTU-13, scénario 13 (Virut), avec un modèle entraîné sans aucun

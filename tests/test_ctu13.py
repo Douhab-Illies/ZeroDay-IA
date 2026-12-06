@@ -38,3 +38,33 @@ def test_trim_reads_pcapng(tmp_path):
         assert trim_pcap(s, d, T0 + 2, T0 + 5) == 3
     with open(out, "rb") as f:
         assert [round(ts - T0) for ts, _ in dpkt.pcap.Reader(f)] == [2, 3, 4]
+
+
+def test_host_ranking_several_infected():
+    n = MIN_HOST_FLOWS
+    hosts = ["147.32.0.1", "147.32.0.2", "147.32.0.3", "147.32.0.4"]
+    rates = [0.5, 0.1, 0.4, 0.0]                       # .1 et .3 infectées, aux deux premiers rangs
+    src = np.repeat(hosts, n)
+    alert = np.concatenate([np.arange(n) < r * n for r in rates])
+    r = host_ranking(alert, src, ["147.32.0.1", "147.32.0.3"])
+    assert r["ranks"] == [1, 2] and r["infected_in_top"] == 2
+    r = host_ranking(alert, src, ["147.32.0.1", "147.32.0.4"])
+    assert r["ranks"] == [1, 4] and r["infected_in_top"] == 1
+
+
+def test_scenario_table():
+    from zeroday_ai.detector.ctu13 import CTU13
+    assert len(CTU13) == 13 and CTU13[13][0] == "capture20110815-3"
+    assert len(CTU13[9][2]) == 10 and len(CTU13[12][2]) == 3
+    assert all(inf[0] == "147.32.84.165" for _, _, inf in CTU13.values())
+
+
+def test_trim_stops_on_cut_capture(tmp_path):
+    src = tmp_path / "cap.pcapng"
+    with open(src, "wb") as f:
+        w = dpkt.pcapng.Writer(f)
+        for i in range(10):
+            w.writepkt(tcp("10.0.0.1", "10.0.0.2", 1000, 80, 0x02), ts=T0 + i)
+    src.write_bytes(src.read_bytes()[:-30])           # dernier paquet coupé
+    with open(src, "rb") as s, open(tmp_path / "out.pcap", "wb") as d:
+        assert trim_pcap(s, d, T0, T0 + 100) == 9

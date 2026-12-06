@@ -157,6 +157,19 @@ connus.
 C'est la simulation d'une attaque jamais vue. On rapporte la **moyenne par famille**, où chaque
 famille compte autant, et le **total pondéré par le nombre de flux**, dominé par DoS, DDoS et PortScan.
 
+**Variabilité (`zeroday-ai lofo --seeds 42 1 2 3 4`)** : le leave-one-family-out est répété avec
+plusieurs graines. Chaque graine refait le découpage 60/20/20 du bénin et des attaques, l'échantillon
+d'attaques connues, l'initialisation des réseaux et les arbres du gradient boosting. On rapporte la
+moyenne et l'écart-type sur les graines, et les écarts entre variantes sont comparés graine par graine
+(même découpage pour les deux variantes). La graine 42 redonne exactement le découpage par défaut.
+
+**Un jour mis de côté (`src/zeroday_ai/detector/days.py`)** : pour chacun des 5 jours de CIC-IDS2017,
+le modèle est entraîné sur le bénin (80 % entraînement, 20 % validation) et les attaques des 4 autres
+jours, puis testé sur tout le jour mis de côté. Les familles d'attaques étant propres à un jour, les
+attaques testées sont toutes inconnues. Les fausses alertes sont aussi données hors bénin dont la
+source contacte au moins 100 ports distincts en une minute (`ctx_src_dports_1m` ≥ 100), pour écarter
+les scans de ports étiquetés BENIGN par erreur.
+
 **Modèle final (`src/zeroday_ai/detector/train.py`)** : entraîné avec toutes les familles. Son évaluation sur
 le test mesure la détection d'**attaques connues** (flux jamais vus, mais de familles connues), pas
 la détection zero-day.
@@ -176,10 +189,12 @@ HOIC avec contexte à partir des captures brutes de CSE-CIC-IDS2018 ; les flux d
 identifiés par l'IP des machines attaquantes. `zeroday-ai train --exclude DDoS` produit le modèle sans
 DDoS utilisé pour ce test.
 
-**Test sur un vrai botnet** (`src/zeroday_ai/detector/ctu13.py`) : fenêtre de 3 h de la capture
-complète du scénario 13 de CTU-13, flux recalculés par l'extracteur pcap. Étiquettes d'après la
-documentation de CTU-13 : connexions de la machine infectée (botnet), des 6 machines normales
-vérifiées (normal), le reste (fond, non étiqueté). Modèle entraîné sans aucun bot
+**Test sur de vrais botnets** (`src/zeroday_ai/detector/ctu13.py`) : pour chacun des 13 scénarios de
+CTU-13, fenêtre des 3 premières heures de la capture complète (toute la capture si elle est plus
+courte), flux recalculés par l'extracteur pcap. Les captures `.bz2` sont lues sans décompression sur
+le disque ; une capture coupée au milieu d'un paquet est lue jusqu'au dernier paquet complet
+(scénario 8). Étiquettes d'après le README de chaque scénario : connexions des machines infectées
+(botnet, 1 à 10 machines), des 6 machines normales vérifiées (normal), le reste (fond, non étiqueté). Modèle entraîné sans aucun bot
 (`zeroday-ai train --no-ports --exclude Bot`). Le trafic hors botnet est découpé en trois lots
 disjoints (adaptation des autoencodeurs, recalibration, test), comme pour 2018 ; le serveur DNS du
 réseau en fait partie, comme dans un trafic enregistré en conditions réelles. En plus des métriques
@@ -195,18 +210,25 @@ sont pour eux des zero-days.
 - **Sélection sur le test** : la fusion retenue (AE + comportement + GBM, somme) et les features de
   persistance ont été choisies en regardant les résultats du leave-one-family-out, Bot en particulier,
   ce qui rend ces chiffres légèrement optimistes.
-- **Découpage aléatoire** : le bénin d'entraînement et de test vient des mêmes jours. Un découpage par
-  jour serait plus strict.
+- **Découpage aléatoire** : le bénin d'entraînement et de test vient des mêmes jours. Le découpage
+  par jour (section 6) montre que le seuil dérive sur une journée jamais vue : 2 à 5 % de fausses
+  alertes au lieu de 1 %.
+- **Erreurs d'étiquetage** : une partie du bénin de CIC-IDS2017 est en réalité un scan de ports (15 %
+  du bénin du jeudi, 8 % du vendredi). Dans le découpage aléatoire, ce trafic se retrouve aussi dans le
+  bénin d'entraînement, ce qui apprend au modèle qu'un scan peut être normal ; PortScan reste détecté
+  à 100 %.
 - **Fenêtres complètes** : les features de contexte comptent toute la minute, y compris les flux qui
   suivent. En temps réel, il faudrait attendre la fin de la fenêtre, soit jusqu'à une minute de délai.
 - **Familles minuscules** : Infiltration (36 flux) et Heartbleed (11 flux) donnent des pourcentages
   peu fiables.
-- **Variabilité d'un entraînement à l'autre** : une seule exécution par configuration. Les variantes
-  sans contexte ont varié de 2 à 5 points de moyenne par famille entre deux exécutions ; seuls des
-  écarts plus grands sont à interpréter.
+- **Variabilité d'un entraînement à l'autre** : mesurée sur 5 graines pour le modèle final (89,0 %
+  ± 1,2 de moyenne par famille ; Bot 24 % ± 9). Les autres variantes n'ont qu'une exécution : seuls
+  des écarts de plus de 2 à 5 points sont à interpréter.
 - **Changement de réseau** : le test sur CSE-CIC-IDS2018 montre que le modèle doit au minimum
   réapprendre le trafic normal du nouveau réseau, ou au moins recalibrer son seuil. Le modèle avec
   contexte n'a pu être testé que sur une journée et une attaque de 2018 (la seule avec les IP), et sur
-  une fenêtre de 3 h d'un botnet de CTU-13. L'adaptation suppose un trafic de référence sans infection.
+  une fenêtre de 3 h de chacun des 13 scénarios de CTU-13, où c'est toujours la même machine
+  (147.32.84.165) qui est infectée en premier. L'adaptation suppose un trafic de référence sans
+  infection.
 - **Conflits dans les données** : quelques centaines de flux d'attaque ont exactement les mêmes
   features qu'un flux bénin. Aucun modèle ne peut les distinguer.

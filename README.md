@@ -22,17 +22,20 @@ ZeroDay-AI combine :
 ## En résumé
 
 1. **Sur le réseau où il a appris**, ZeroDay-AI détecte 99,7 % des flux d'attaques qu'il n'a jamais
-   vues, pour 1 % de fausses alertes. Le point faible est Bot, une attaque discrète, passé de 6 % à
-   27 % grâce aux features de persistance et à l'autoencodeur de comportement.
+   vues, pour 1 % de fausses alertes (89,0 % ± 1,2 en moyenne par famille, sur 5 entraînements). Le
+   point faible est Bot, une attaque discrète, passé de 6 % à environ 25 % grâce aux features de
+   persistance et à l'autoencodeur de comportement. Sur une journée entière jamais vue, les attaques
+   restent détectées mais le seuil dérive (2 à 5 % de fausses alertes) : il faut le recalibrer.
 2. **Sur un nouveau réseau**, il ne fonctionne pas tel quel : chaque réseau a son propre trafic
    « normal ». Il faut régler son seuil, et idéalement lui faire réapprendre ce trafic normal. Il suffit
    pour ça d'enregistrer du trafic local, sans rien étiqueter.
 3. **Les features de contexte** (comportement d'une machine sur 1 minute à 1 heure) sont ce qui se
    transpose le mieux d'un réseau à l'autre. Sur un DDoS jamais vu et un réseau jamais vu, elles font
    passer la détection de 88 % à 100 %. HOIC, jamais détecté sans contexte (0 %), l'est à 100 % avec.
-4. **Sur un vrai botnet jamais vu** (Virut, CTU-13), une fois adapté au réseau, il trouve 84 % du canal
-   de commande du bot et classe la machine infectée 2ᵉ sur 90, pour 0,5 % de fausses alertes. Mais
-   le trafic de référence doit être enregistré avant l'infection.
+4. **Sur 13 vrais botnets jamais vus** (CTU-13), une fois adapté au réseau, il détecte une partie de
+   leur trafic : de 0 à 92 % selon le botnet (médiane 10 %), pour moins de 0,6 % de fausses alertes,
+   mieux que la v1.2 dans 11 cas sur 13. Le trafic de référence doit être enregistré avant
+   l'infection.
 5. **La démo** reconstitue les connexions d'un pcap avec les mêmes features que CICFlowMeter (bugs
    compris, validé sur les captures brutes de 2018), puis affiche les attaques et explique chaque alerte.
 
@@ -53,6 +56,9 @@ aucun exemple de cette famille, puis testé dessus. Le seuil est fixé pour 1 % 
 | Bot | 0,6 % | **26,5 %** |
 | **Moyenne par famille** | 44 % | **89,4 %** |
 | **Total des flux d'attaque** | 56 % | **99,7 %** |
+
+Répété avec 5 découpages et entraînements différents : **89,0 % ± 1,2** en moyenne par famille,
+Bot **24 % ± 9** (de 10 à 33 % selon l'entraînement), les six autres familles faciles à 100 % à chaque fois.
 
 ![Détection zero-day](docs/figures/zeroday_ai_lofo.png)
 
@@ -87,21 +93,23 @@ Les 99,7 % ne se transposent donc pas tels quels : sur un nouveau réseau, le mo
 réapprendre le trafic normal local, ou au moins recalibrer son seuil. Les features de contexte sont
 celles qui se transposent le mieux.
 
-### Sur un vrai botnet (CTU-13)
+### Sur de vrais botnets (CTU-13)
 
-Capture réelle d'un réseau universitaire (CTU-13, scénario 13), dont une machine est infectée par le
-botnet Virut. Modèle entraîné sur 2017 **sans aucun bot**, autoencodeurs réentraînés sur le trafic
-local sans étiquette :
+13 captures réelles d'un réseau universitaire (CTU-13), avec 7 botnets différents. Modèle entraîné sur
+2017 **sans aucun bot**, autoencodeurs réentraînés sur le trafic local sans étiquette :
 
 | | v1.2 | **v1.3 (sans bot)** |
 |---|---|---|
-| Connexions du botnet détectées | 0,8 % | **16,8 %** |
-| Canal de commande du bot (port 443) | 0,2 % | **84 %** |
-| Fausses alertes sur les machines normales | 0,3 % | 0,5 % |
-| Rang de la machine infectée, parmi 90 | 27ᵉ | **2ᵉ** |
+| Connexions des botnets détectées (médiane des 13 scénarios) | 3,0 % | **9,6 %** |
+| Idem, pondéré par le nombre de connexions | 15,5 % | **27,3 %** |
+| ROC-AUC moyenne | 0,82 | **0,91** |
+| Fausses alertes sur les machines normales | ≤ 0,3 % | ≤ 0,6 % |
 
-L'autoencodeur de comportement fait la différence. Limite : si la machine est déjà infectée quand on
-enregistre le trafic de référence, le bot est appris comme normal (détection 0,3 %).
+Rbot, quand il lance des attaques par inondation, est détecté à 65–92 %. Les autres botnets, qui
+parlent surtout à leurs serveurs, à 5–17 % (51 % pour le scénario 2). Dans le scénario 13 (Virut),
+84 % du canal de commande est détecté et la machine infectée sort 2ᵉ sur 90. Limite : si la machine
+est déjà infectée quand on enregistre le trafic de référence, le bot est appris comme normal
+(détection 0,3 %).
 
 Détails, comparaison des variantes et limites : [docs/resultats.md](docs/resultats.md).
 
@@ -130,12 +138,13 @@ CSV/
 ├── TrafficLabelling /       8 CSV (avec IP et timestamps). Le nom se termine par un espace.
 ├── CSE-CIC-IDS2018/         14 CSV, un par attaque (facultatif, pour le test inter-réseaux)
 ├── CSE-CIC-IDS2018-officiel/ 10 CSV, un par jour (facultatif, test avec contexte)
-└── capture20110815-3.truncated.pcap.bz2   CTU-13, scénario 13 (facultatif, test sur un vrai botnet)
+└── capture2011081*.truncated.pcap.bz2   CTU-13, 13 captures (facultatif, test sur de vrais botnets)
 ```
 
-La capture de CTU-13 se télécharge sur
-[stratosphereips.org](https://www.stratosphereips.org/datasets-ctu13) (scénario 13, fichier
-`capture20110815-3.truncated.pcap.bz2`). `make ctu13` la décompresse et lance le test.
+Les captures de CTU-13 se téléchargent sur le serveur de l'Université technique de Prague, une par
+scénario : `https://mcfp.felk.cvut.cz/publicDatasets/CTU-Malware-Capture-Botnet-N/` avec N de 42
+(scénario 1) à 54 (scénario 13), fichier `capture*.truncated.pcap.bz2` (10 Go en tout). Elles sont
+lues sans décompression ; `make ctu13` lance le test sur toutes celles présentes dans `CSV/`.
 
 La version officielle de CSE-CIC-IDS2018 est en accès libre sur AWS (aucun compte nécessaire) :
 
@@ -157,13 +166,14 @@ Ou étape par étape, avec la commande `zeroday-ai` (dans `.venv/bin/`, ou direc
 | `zeroday-ai preprocess [--context]` | nettoyage des CSV (et features de contexte) | `data/processed/` |
 | `zeroday-ai baseline-iforest` | baseline Isolation Forest | `results/` |
 | `zeroday-ai baseline-ae` | baseline autoencodeur | `results/` |
-| `zeroday-ai lofo [--no-context] [--no-ports]` | évaluation zero-day | `results/zeroday_ai_lofo*` |
+| `zeroday-ai lofo [--no-context] [--no-ports] [--seeds 42 1 2 3 4]` | évaluation zero-day (plusieurs graines : moyenne ± écart-type) | `results/zeroday_ai_lofo*` |
+| `zeroday-ai days` | évaluation zero-day avec un jour entier mis de côté | `results/zeroday_ai_days*` |
 | `zeroday-ai train --no-ports` | modèle final | `models/ZeroDay-AI/` |
 | `zeroday-ai predict fichier.csv` | analyse d'un CSV de flux | `results/predictions.csv` |
 | `zeroday-ai preprocess --cic2018` | nettoyage de CSE-CIC-IDS2018 | `data/processed/` |
 | `zeroday-ai preprocess --cic2018 --context` | journée du 20/02/2018 avec IP, features de contexte | `data/processed/` |
 | `zeroday-ai cross-dataset [--no-ports] [--context] [--exclude DDoS]` | test inter-réseaux : entraîné sur 2017, testé sur 2018 | `results/cross_dataset*` |
-| `zeroday-ai ctu13 capture.pcap [--contaminated]` | test sur le botnet du scénario 13 de CTU-13 | `results/ctu13_sc13*` |
+| `zeroday-ai ctu13 --scenario all` (ou `13`, ou `capture.pcap --infected IP`) `[--contaminated]` | test sur les botnets de CTU-13 | `results/ctu13_*` |
 | `zeroday-ai flows capture.pcap` | extrait les flux d'un pcap (format CICFlowMeter) | `capture_flows.csv` |
 | `zeroday-ai demo [--download-examples]` | démo web (ou téléchargement des exemples) | navigateur |
 
@@ -202,7 +212,7 @@ seuil. Détails, validation de l'extraction des flux et limites : [docs/demo.md]
 ## Tests
 
 ```bash
-make test         # 101 tests, environ 10 secondes
+make test         # 106 tests, environ 10 secondes
 make lint         # style du code (ruff)
 ```
 
@@ -239,10 +249,11 @@ push, sous Python 3.10 et 3.12.
 │   └── detector/           le modèle ZeroDay-AI
 │       ├── data.py         features, découpage, échantillonnage équilibré
 │       ├── model.py        classe ZeroDayAI : autoencodeurs, GBM, calibration, fusion, sauvegarde
-│       ├── lofo.py         évaluation zero-day (leave-one-family-out)
+│       ├── lofo.py         évaluation zero-day (leave-one-family-out), plusieurs graines
+│       ├── days.py         évaluation zero-day, un jour entier mis de côté
 │       ├── train.py        entraînement du modèle final
 │       ├── cross_dataset.py test inter-réseaux (2017 -> 2018)
-│       ├── ctu13.py        test sur un vrai botnet (CTU-13)
+│       ├── ctu13.py        test sur de vrais botnets (CTU-13, 13 scénarios)
 │       └── predict.py      analyse d'un CSV
 ├── tests/                  tests pytest (données synthétiques)
 ├── docs/

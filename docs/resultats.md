@@ -10,10 +10,12 @@ reste entre 0,97 % et 1,03 % dans toutes les configurations.
 | Question | Réponse | Section |
 |---|---|---|
 | Détecte-t-il une famille d'attaques jamais vue, sur le réseau où il a appris ? | Oui : 99,7 % des flux, 89,4 % en moyenne par famille. Bot, le plus difficile, passe de 6 % à 27 % grâce au composant de comportement. | 1 |
+| Ces chiffres sont-ils stables ? | Sur 5 découpages et entraînements différents : 89,0 % ± 1,2 en moyenne par famille. Bot varie beaucoup (24 % ± 9), mais le composant de comportement l'améliore à chaque fois. | 1 bis |
+| Et sur une journée entière jamais vue ? | Les familles du jour restent détectées, mais les fausses alertes montent à 2 à 5 % au lieu de 1 %. Le seuil doit être recalibré sur le trafic récent. | 1 ter |
 | Qu'apportent le contexte et les ports ? | Le contexte est décisif (PortScan, BruteForce). Les ports aidaient surtout par des raccourcis propres au dataset : le modèle final s'en passe. | 2 |
 | Fonctionne-t-il sur un autre réseau (CSE-CIC-IDS2018) ? | Pas tel quel (36 à 61 % de fausses alertes). Après réapprentissage du trafic normal local : 66 % de détection, 88 % hors HOIC et Infiltration. | 6 |
 | Le contexte aide-t-il sur un autre réseau ? | Oui : sur un DDoS jamais vu, 88 % sans contexte, 100 % avec. Mais une seule attaque, bruyante, a pu être testée. | 6 bis |
-| Détecte-t-il un vrai botnet jamais vu (CTU-13) ? | Une fois adapté au réseau, oui en partie : 17 % des connexions, mais 84 % de son canal de commande, et la machine infectée sort 2ᵉ sur 90. À condition d'apprendre le trafic normal avant l'infection. | 6 quater |
+| Détecte-t-il de vrais botnets jamais vus (CTU-13, 13 scénarios) ? | En partie, une fois adapté au réseau : détection médiane 9,6 % des connexions (27 % pondéré), de 0 à 92 % selon le botnet, pour moins de 0,6 % de fausses alertes. Mieux que la v1.2 dans 11 scénarios sur 13. À condition d'apprendre le trafic normal avant l'infection. | 6 quater |
 | Et HOIC, l'échec du modèle sans contexte ? | Flux recalculés depuis les captures brutes : détecté à 100 % avec contexte, même à 0,1 % de faux positifs, par un modèle qui n'a jamais vu de DDoS (contre 0 % sans contexte). | 6 ter |
 
 ## 1. Détection zero-day du modèle final
@@ -63,6 +65,76 @@ WebAttack gagnent en ROC-AUC.
 
 Bot reste le point faible : 73 % de ses flux passent sous le seuil. Une partie de ses connexions
 (premières minutes, connexions isolées) n'a pas encore de signature de persistance.
+
+## 1 bis. Variabilité : 5 graines
+
+Un réseau de neurones et un découpage aléatoire donnent des résultats qui varient d'une exécution à
+l'autre. L'évaluation de la section 1 a été répétée avec 5 graines (`zeroday-ai lofo --no-ports
+--seeds 42 1 2 3 4`) : à chaque fois, **nouveau découpage 60/20/20** du bénin et des attaques, **et
+nouvel entraînement** de tous les composants.
+
+| Famille jamais vue | ZeroDay-AI (moyenne ± écart-type) | AE + GBM, sans comportement |
+|---|---|---|
+| DoS, DDoS, PortScan, BruteForce, WebAttack, Heartbleed | 100 % ± 0 | 100 % ± 0 |
+| Infiltration (36 flux) | 88,3 % ± 2,3 | 90,6 % ± 1,5 |
+| **Bot** | **24,0 % ± 8,6** | 9,7 % ± 5,2 |
+| **Moyenne par famille** | **89,0 % ± 1,2** | 87,5 % ± 0,8 |
+| Total pondéré | 99,7 % ± 0,0 | 99,6 % ± 0,0 |
+| Faux positifs sur le bénin de test | 1,01 % ± 0,01 | 1,00 % ± 0,02 |
+
+- **Les six familles faciles sont stables** : 100 % à chaque graine.
+- **Bot varie beaucoup** : de 10 % à 33 % selon la graine (26,5 % avec la graine de la section 1).
+  Le chiffre à retenir est donc « environ 25 %, entre 10 et 35 % ».
+- **Le composant de comportement améliore Bot à chaque graine**, de 8 à 18 points selon la graine
+  (comparaison appariée, même découpage). Le gain moyen par famille (+1,5 point) est lui aussi positif
+  pour les 5 graines, de +0,7 à +2,3 points.
+- **Infiltration** ne compte que 36 flux : un flux de plus ou de moins détecté fait 2,8 points.
+
+## 1 ter. Un jour entier mis de côté
+
+Dans le découpage aléatoire, le bénin de test vient des mêmes heures que celui d'entraînement. Test
+plus strict (`zeroday-ai days`) : pour chaque jour de CIC-IDS2017, le modèle est entraîné sur les
+**4 autres jours** seulement (bénin et attaques), puis testé sur le jour mis de côté. Chaque famille
+d'attaques n'apparaissant qu'un seul jour, les attaques testées sont toutes de familles jamais vues.
+
+**Détection des attaques du jour jamais vu** (modèle final) :
+
+| Jour mis de côté | Familles testées | Détectées |
+|---|---|---|
+| mardi | BruteForce | 100 % |
+| mercredi | DoS, Heartbleed | 100 %, 100 % |
+| jeudi | WebAttack, Infiltration | 100 %, 91,7 % |
+| vendredi | DDoS, PortScan, **Bot** | 100 %, 100 %, **46,8 %** (24 % sans comportement) |
+
+**Fausses alertes sur le jour jamais vu**, pour un seuil réglé à 1 % sur les autres jours :
+
+| Jour mis de côté | Brut | Hors bénin qui ressemble à un scan | Part du bénin écartée |
+|---|---|---|---|
+| lundi (aucune attaque) | 2,8 % | 2,2 % | 0,7 % |
+| mardi | 5,0 % | 4,8 % | 0,4 % |
+| mercredi | 4,4 % | 2,1 % | 2,4 % |
+| jeudi | 17,3 % | 2,8 % | 15,0 % |
+| vendredi | 9,6 % | 2,0 % | 7,8 % |
+
+**Erreurs d'étiquetage de CIC-IDS2017.** Le jeudi, 86 % des « fausses alertes » viennent de machines
+qui contactent plus de 100 ports différents en une minute (1 000 en médiane, connexions de 51 µs) :
+c'est un scan de ports, étiqueté BENIGN. Ce trafic forme 15 % du bénin du jeudi et 8 % de celui du
+vendredi, contre 0,09 % du bénin non signalé. Les erreurs d'étiquetage de CIC-IDS2017 sont connues
+(Engelen et al., 2021). La deuxième colonne écarte ce trafic (`ctx_src_dports_1m` ≥ 100).
+
+**Ce que ça montre**
+
+- **Les familles jamais vues restent détectées** quand le jour entier est nouveau.
+- **Le seuil ne se transpose pas d'un jour à l'autre** : même hors erreurs d'étiquetage, il donne 2 à
+  5 % de fausses alertes au lieu de 1 %. L'autoencodeur seul tient mieux (1 à 2 %, sauf le mardi à
+  5,2 %) ; c'est surtout l'autoencodeur de comportement qui dérive, car l'activité des machines change
+  d'un jour à l'autre. Le mardi ne présente pas d'erreur d'étiquetage visible : c'est une journée
+  différente des autres.
+- **Bot à 46,8 % est en partie un effet de cette dérive** : le vendredi, le seuil laisse passer 2 à
+  10 % d'alertes sur le bénin, ce qui aide aussi à attraper le bot. Ce chiffre ne remplace pas les
+  24 % ± 9 de la section 1 bis.
+- **Conséquence pratique** : en exploitation, le seuil doit être recalibré régulièrement sur le trafic
+  récent, comme on le fait déjà en changeant de réseau (sections 6 et 6 quater).
 
 ## 2. Apport de chaque idée
 
@@ -307,13 +379,62 @@ Pour mémoire, sans contexte (section 6), HOIC était détecté à **0 %**.
 Même démarche sur la force brute SSH du 14/02 (capture du serveur visé, 1 761 connexions d'attaque) :
 99,7 % détectées au seuil de 2017.
 
-## 6 quater. Un vrai botnet : CTU-13, scénario 13
+## 6 quater. De vrais botnets : CTU-13
 
 [CTU-13](https://www.stratosphereips.org/datasets-ctu13) (Université technique de Prague, 2011) est
-une capture d'un vrai réseau universitaire, dans laquelle une machine (147.32.84.165) est infectée par
-le botnet **Virut**. Elle contacte ses serveurs de commande (ports 443 et 65500), envoie du spam (ports
-25 et 587), se connecte à de l'IRC et balaye le réseau. C'est un troisième réseau, un autre botnet que
-celui de 2017, et du trafic réel, pas un banc de test.
+un ensemble de 13 captures d'un vrai réseau universitaire. Dans chacune, une à dix machines sont
+infectées par un botnet : Neris, Rbot, Virut, DonBot, Sogou, Murlo ou NSIS.ay. C'est un troisième
+réseau, d'autres botnets que celui de 2017, et du trafic réel, pas un banc de test.
+
+### Les 13 scénarios
+
+**Protocole** (`zeroday-ai ctu13 --scenario all`), identique pour tous les scénarios :
+- fenêtre des 3 premières heures de la capture complète (toute la capture si elle est plus courte),
+  avec tout le trafic du réseau ;
+- étiquettes d'après le README de chaque scénario : machines infectées, 6 machines normales vérifiées,
+  le reste en « fond » non étiqueté ;
+- modèle entraîné sur 2017 **sans aucun bot** ; autoencodeurs réentraînés sur le trafic local hors
+  botnet, seuil recalibré sur un autre lot, mesures sur un troisième lot (voir le scénario 13 ci-dessous).
+
+| Scénario | Botnet | Machines infectées | Connexions du botnet | Détectées | Fausses alertes (machines normales) | ROC-AUC | Rang de la 1ʳᵉ machine infectée | v1.2 : détectées |
+|---|---|---|---|---|---|---|---|---|
+| 1 | Neris | 1 | 5 936 | 10,9 % | 0,6 % | 0,938 | 13ᵉ / 158 | 4,1 % |
+| 2 | Neris | 1 | 21 334 | **51,0 %** | 0,5 % | 0,922 | **1ᵉʳ** / 169 | 38,5 % |
+| 3 | Rbot | 1 | 100 | 0 % | 0,3 % | 0,903 | — | 1,0 % |
+| 4 | Rbot | 1 | 525 | **84,0 %** | 0,2 % | 0,980 | — | 17,9 % |
+| 5 | Virut | 1 | 1 250 | 7,6 % | 0,2 % | 0,859 | 10ᵉ / 43 | 1,0 % |
+| 6 | DonBot | 1 | 3 171 | 9,6 % | 0,1 % | 0,947 | 7ᵉ / 114 | 0,1 % |
+| 7 | Sogou | 1 | 59 | 3,4 % | 0,3 % | 0,923 | — | 8,5 % |
+| 8 | Murlo | 1 | 502 | 5,0 % | 0,2 % | 0,836 | 9ᵉ / 97 | 2,4 % |
+| 9 | Neris | 10 | 5 366 | 5,1 % | 0,2 % | 0,780 | 8ᵉ / 151 | 3,0 % |
+| 10 | Rbot | 10 | 1 259 | **65,5 %** | 0,4 % | 0,915 | — | 10,5 % |
+| 11 | Rbot | 3 | 228 | **92,1 %** | 0,5 % | 0,985 | — | 91,7 % |
+| 12 | NSIS.ay | 3 | 7 185 | 6,7 % | 0,6 % | 0,856 | **1ᵉʳ** / 82 | 1,4 % |
+| 13 | Virut | 1 | 12 928 | 16,8 % | 0,5 % | 0,932 | 2ᵉ / 90 | 0,8 % |
+| **Ensemble** | | | 59 853 | **médiane 9,6 %, pondéré 27,3 %** | ≤ 0,6 % | moyenne 0,906 | | médiane 3,0 %, pondéré 15,5 % |
+
+« — » : dans le lot de test, aucune machine infectée n'émet les 100 connexions nécessaires pour être
+classée (botnet peu actif dans la fenêtre, ou réparti sur plusieurs machines).
+
+**Ce que montrent les 13 scénarios**
+
+- **La v1.3 détecte mieux que la v1.2 dans 11 scénarios sur 13**, et la ROC-AUC moyenne passe de 0,82
+  à 0,91, toujours avec moins de 0,6 % de fausses alertes sur les machines normales.
+- **Le résultat dépend beaucoup du botnet.** Les scénarios 4, 10 et 11, où Rbot lance des attaques
+  par inondation (DDoS), sont bien détectés : 65 à 92 %. Dans les autres, le trafic du bot est surtout
+  fait de contacts avec ses serveurs, de spam, de fraude au clic ou de pair-à-pair, mêlés à du trafic
+  ordinaire : 5 à 17 % de détection, sauf le scénario 2 (51 %).
+- **Le classement des machines est utile mais pas décisif** : la machine infectée sort 1ʳᵉ dans deux
+  scénarios, dans les 10 premières dans quatre autres, 13ᵉ sur 158 dans le scénario 1. Le 2ᵉ rang du
+  scénario 13, testé en premier, faisait partie des cas favorables.
+- **Les scénarios 3 et 7** contiennent trop peu de connexions du botnet dans la fenêtre (100 et 59)
+  pour conclure.
+
+### Le scénario 13 en détail
+
+Dans le scénario 13, la machine 147.32.84.165 est infectée par **Virut**. Elle contacte ses serveurs
+de commande (ports 443 et 65500), envoie du spam (ports 25 et 587), se connecte à de l'IRC et balaye
+le réseau.
 
 **Données** : la capture complète du scénario 13 (paquets tronqués aux en-têtes, ce qui suffit à
 l'extracteur), fenêtre des 3 premières heures avec tout le trafic du réseau : 13,6 millions de
@@ -376,15 +497,21 @@ Plafonner le nombre de connexions par machine dans les données d'adaptation n'y
 fausse la calibration. Il faut donc enregistrer le trafic de référence avant l'infection, ou trouver
 une méthode d'adaptation robuste à la contamination (piste ouverte).
 
-Autres limites : une seule machine infectée, une fenêtre de 3 h, et des étiquettes « normales » qui ne
-couvrent que 6 machines (le trafic de fond n'est pas vérifié).
+Autres limites : une fenêtre de 3 h par scénario, toujours la même machine infectée (147.32.84.165,
+avec jusqu'à 9 autres dans les scénarios 9 à 12), et des étiquettes « normales » qui ne couvrent que
+6 machines (le trafic de fond n'est pas vérifié).
 
 ## 7. Ce qui reste difficile
 
-- **Bot dans 2017 (27 %)** : les features de persistance et l'autoencodeur de comportement l'ont fait
+- **Bot dans 2017 (24 % ± 9 sur 5 graines)** : les features de persistance et l'autoencodeur de comportement l'ont fait
   passer de 6 % à 27 % (ROC-AUC 0,97), mais la plupart de ses flux restent sous le seuil. Pistes :
   des timestamps à la seconde (ceux de CIC-IDS2017 sont à la minute) pour mesurer la périodicité
   exacte, et un modèle de séquences sur l'historique de chaque machine.
+- **Changement de jour** : même sur le réseau d'entraînement, un seuil réglé pour 1 % de fausses
+  alertes en donne 2 à 5 % sur une journée jamais vue (section 1 ter). Piste : recalibrer le seuil en
+  continu sur le trafic récent.
+- **Botnets discrets** : sur les 13 scénarios de CTU-13, hors attaques par inondation, le trafic des
+  bots (commande, spam, fraude au clic, pair-à-pair) reste détecté à 5 à 17 % (section 6 quater).
 - **Changement de réseau** : sans adaptation, le modèle est inutilisable sur un nouveau réseau (2018 et
   CTU-13). Il faut réentraîner les autoencodeurs sur le trafic normal local, **enregistré avant toute
   infection** : un trafic de référence contaminé fait apprendre le botnet comme normal (section 6 quater). Piste : adapter aussi le gradient

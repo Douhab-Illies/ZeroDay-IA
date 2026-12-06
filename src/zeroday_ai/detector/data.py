@@ -55,6 +55,21 @@ def load_dataset(context=True, ports=True):
     return df, feats
 
 
+def resplit(df: pd.DataFrame, seed: int) -> pd.DataFrame:
+    """Nouveau tirage 60/20/20 du bénin et des attaques, pour mesurer la variabilité due au découpage.
+
+    Avec seed=SEED, redonne exactement le découpage de preprocess et de load_dataset.
+    """
+    df = df.copy()
+    benign = (df.Label == "BENIGN").to_numpy()
+    r = np.random.default_rng(seed).random(len(df))
+    split = np.where(r < 0.6, "train", np.where(r < 0.8, "val", "test"))
+    ra = np.random.default_rng(seed + 1).random((~benign).sum())
+    split[~benign] = np.where(ra < 0.6, "train", np.where(ra < 0.8, "val", "test"))
+    df["split"] = split
+    return df
+
+
 def balanced_attack_index(labels: np.ndarray, cap: int, seed=SEED) -> np.ndarray:
     """Au plus `cap` exemples par type d'attaque, pour que DoS Hulk n'écrase pas les attaques rares."""
     rng = np.random.default_rng(seed)

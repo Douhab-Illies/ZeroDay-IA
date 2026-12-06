@@ -1,17 +1,17 @@
-"""Test sur CTU-13 : un vrai botnet, sur un autre réseau, jamais vu à l'entraînement.
+"""Test sur CTU-13 : de vrais botnets, sur un autre réseau, jamais vus à l'entraînement.
 
 CTU-13 (Université technique de Prague, 2011) : 13 captures d'un réseau universitaire réel, chacune
-avec une ou plusieurs machines infectées par un botnet. Le scénario 13 (capture20110815-3) contient
-le botnet Virut : une machine infectée qui contacte ses serveurs de commande, envoie du spam et
-balaye le réseau. Ni ce botnet ni ce réseau n'ont été vus à l'entraînement.
+avec une ou plusieurs machines infectées par un botnet (Neris, Rbot, Virut, DonBot, Sogou, Murlo,
+NSIS.ay). Ni ces botnets ni ce réseau n'ont été vus à l'entraînement.
 
-Étiquettes, d'après la documentation de CTU-13 :
-  - botnet : toute connexion de ou vers une machine infectée (--infected) ;
+Étiquettes, d'après la documentation de chaque scénario (README de CTU-13) :
+  - botnet : toute connexion de ou vers une machine infectée ;
   - normal : toute connexion de ou vers une machine normale vérifiée (NORMAL_HOSTS) ;
   - fond   : le reste du réseau, non étiqueté (en grande majorité du trafic normal).
 
-Le fichier complet fait plusieurs Go : l'analyse porte sur une fenêtre de temps (--hours), avec
-TOUT le trafic du réseau dans cette fenêtre, pour que les features de contexte soient exactes.
+Les captures complètes font plusieurs Go : l'analyse porte sur une fenêtre de temps (--hours, toute la
+capture si elle est plus courte), avec TOUT le trafic du réseau dans cette fenêtre, pour que les
+features de contexte soient exactes. Les fichiers .bz2 sont lus sans être décompressés sur le disque.
 
 Trois scénarios, sans aucune étiquette d'attaque de CTU-13 pour régler le modèle :
   - « sans adaptation » : modèle et seuil de CIC-IDS2017 ;
@@ -22,7 +22,9 @@ adaptation des autoencodeurs, recalibration, test. Il contient les serveurs du r
 le trafic qu'on enregistrerait sur un vrai réseau. Les fausses alertes sont mesurées sur le lot de
 test : machines normales vérifiées, et fond.
 
-Usage : zeroday-ai ctu13 capture20110815-3.truncated.pcap [--hours 3] [--models ZeroDay-AI ...]
+Usage : zeroday-ai ctu13 --scenario 13 [--hours 3] [--models ZeroDay-AI ...]
+        zeroday-ai ctu13 --scenario all      (les 13 scénarios, puis un tableau récapitulatif)
+        zeroday-ai ctu13 capture.pcap --infected 147.32.84.165
 """
 import argparse
 import copy
@@ -42,7 +44,25 @@ from zeroday_ai.detector.model import ZeroDayAI
 from zeroday_ai.detector.predict import prepare
 from zeroday_ai.pcap.flows import pcap_to_flows
 
-INFECTED_SC13 = ("147.32.84.165",)
+_TEN = ("147.32.84.165", "147.32.84.191", "147.32.84.192", "147.32.84.193", "147.32.84.204",
+        "147.32.84.205", "147.32.84.206", "147.32.84.207", "147.32.84.208", "147.32.84.209")
+# scénario -> (capture complète, botnet, machines infectées), d'après les README de CTU-13
+CTU13 = {
+    1: ("capture20110810", "Neris", _TEN[:1]),
+    2: ("capture20110811", "Neris", _TEN[:1]),
+    3: ("capture20110812", "Rbot", _TEN[:1]),
+    4: ("capture20110815", "Rbot", _TEN[:1]),
+    5: ("capture20110815-2", "Virut", _TEN[:1]),
+    6: ("capture20110816", "DonBot", _TEN[:1]),
+    7: ("capture20110816-2", "Sogou", _TEN[:1]),
+    8: ("capture20110816-3", "Murlo", _TEN[:1]),
+    9: ("capture20110817", "Neris", _TEN),
+    10: ("capture20110818", "Rbot", _TEN),
+    11: ("capture20110818-2", "Rbot", _TEN[:3]),
+    12: ("capture20110819", "NSIS.ay", _TEN[:3]),
+    13: ("capture20110815-3", "Virut", _TEN[:1]),
+}
+INFECTED_SC13 = CTU13[13][2]
 LOCAL_PREFIX = "147.32."      # réseau de l'université
 MIN_HOST_FLOWS = 100          # machines classées : au moins 100 connexions émises dans le lot de test
 NORMAL_HOSTS = ("147.32.84.170", "147.32.84.134", "147.32.84.164", "147.32.87.36", "147.32.80.9", "147.32.87.11")
@@ -59,21 +79,41 @@ SERVICES = {25: "SMTP (spam)", 587: "SMTP (spam)", 443: "443 (commande)", 65500:
 
 
 def window(pcap: Path, hours: float, start: float | None, out_dir: Path) -> Path:
-    """Extrait [start, start + hours] (début de la capture par défaut) dans un pcap à part, gardé en cache."""
+    """Extrait [start, start + hours] (début de la capture par défaut) dans un pcap à part, gardé en cache.
+
+    La capture peut être un pcap ou un pcapng, compressé en .bz2 ou non.
+    """
+    import bz2
+
     import dpkt
 
-    with open(pcap, "rb") as f:
+    def open_capture():
+        return bz2.open(pcap, "rb") if pcap.suffix == ".bz2" else open(pcap, "rb")
+
+    with open_capture() as f:
         first = next(iter(dpkt.pcap.UniversalReader(f)))[0]
     start = first if start is None else start
-    out = out_dir / f"{pcap.stem}_{int(start)}_{hours:g}h.pcap"
-    if not out.exists():
+    out = out_dir / f"{pcap.name.split('.')[0]}_{int(start)}_{hours:g}h.pcap"
+    if not out.exists() and not out.with_suffix(".flows.parquet").exists():
         out_dir.mkdir(parents=True, exist_ok=True)
         tmp = out.with_suffix(".part")
-        with open(pcap, "rb") as src, open(tmp, "wb") as dst:
+        with open_capture() as src, open(tmp, "wb") as dst:
             n = trim_pcap(src, dst, start, start + 3600 * hours)
         tmp.rename(out)
         print(f"  fenêtre de {hours:g} h : {n:,} paquets -> {out}")
     return out
+
+
+def cached_flows(pcap: Path, hours: float, start: float | None, out_dir: Path) -> pd.DataFrame:
+    """Connexions de la fenêtre, gardées en parquet ; le pcap de la fenêtre (plusieurs Go) est effacé."""
+    win = window(pcap, hours, start, out_dir)
+    cache = win.with_suffix(".flows.parquet")
+    if cache.exists():
+        return pd.read_parquet(cache)
+    flows = pcap_to_flows(win)
+    flows.to_parquet(cache, index=False)
+    win.unlink()
+    return flows
 
 
 def label_flows(flows: pd.DataFrame, infected, normal) -> np.ndarray:
@@ -93,8 +133,9 @@ def host_ranking(alert, src, infected):
     d = d[d.src.str.startswith(LOCAL_PREFIX)]
     g = d.groupby("src").alert.agg(["size", "mean"])
     g = g[g["size"] >= MIN_HOST_FLOWS].sort_values("mean", ascending=False)
-    ranks = [int(np.flatnonzero(g.index == h)[0]) + 1 for h in infected if h in g.index]
-    return {"rank": min(ranks) if ranks else None, "n_hosts": len(g),
+    ranks = sorted(int(np.flatnonzero(g.index == h)[0]) + 1 for h in infected if h in g.index)
+    return {"rank": ranks[0] if ranks else None, "ranks": ranks, "n_hosts": len(g),
+            "infected_in_top": sum(r <= len(ranks) for r in ranks),   # machines infectées aux premiers rangs
             "top": [(h, round(float(v), 4)) for h, v in g["mean"].head(5).items()]}
 
 
@@ -145,27 +186,15 @@ def run_model(path: Path, X_all: dict, lab, fond_split, dports, hosts, src, infe
     return out
 
 
-def main():
-    p = argparse.ArgumentParser(description="Teste ZeroDay-AI sur le botnet du scénario 13 de CTU-13.")
-    p.add_argument("pcap", type=Path)
-    p.add_argument("--hours", type=float, default=3.0, help="durée de la fenêtre analysée")
-    p.add_argument("--start", type=float, help="début de la fenêtre (horodatage Unix ; défaut : début du fichier)")
-    p.add_argument("--infected", nargs="+", default=list(INFECTED_SC13))
-    p.add_argument("--models", nargs="+", default=["ZeroDay-AI", "ZeroDay-AI-sans-Bot"],
-                   help="dossiers dans models/ (ou chemins)")
-    p.add_argument("--max-fond", type=int, default=300_000,
-                   help="flux locaux hors botnet pour l'adaptation des AE, et autant pour la recalibration")
-    p.add_argument("--contaminated", action="store_true",
-                   help="le trafic d'adaptation contient aussi le botnet (machine déjà infectée à l'enregistrement)")
-    p.add_argument("--quick", action="store_true")
-    args = p.parse_args()
-    t0 = time.time()
-
-    pcap = window(args.pcap, args.hours, args.start, ROOT / "data" / "ctu13")
-    flows = pcap_to_flows(pcap)
-    lab = label_flows(flows, args.infected, NORMAL_HOSTS)
+def run_capture(pcap: Path, infected, args) -> dict:
+    """Évalue tous les modèles demandés sur une fenêtre d'une capture ; affiche et renvoie les résultats."""
+    flows = cached_flows(pcap, args.hours, args.start, ROOT / "data" / "ctu13")
+    lab = label_flows(flows, infected, NORMAL_HOSTS)
     counts = pd.Series(lab).value_counts()
     print(f"{len(flows):,} flux | " + " | ".join(f"{k} {v:,}" for k, v in counts.items()))
+    if counts.get("botnet", 0) < 50:
+        print("  trop peu de connexions du botnet dans cette fenêtre : scénario ignoré")
+        return {"counts": counts.to_dict(), "results": {}}
 
     rng = np.random.default_rng(SEED)
     pool = np.arange(len(lab)) if args.contaminated else np.flatnonzero(lab != "botnet")
@@ -184,7 +213,7 @@ def main():
             X_all[feats] = prepare(flows.copy(), list(feats), hour_fix=False)
         print(f"\n== {path.name} ==")
         rows = run_model(path, X_all, lab, fond_split, dports, hosts, flows["Source IP"].to_numpy(),
-                         args.infected, args.quick)
+                         infected, args.quick)
         results[path.name] = rows
         tab = pd.DataFrame(rows).pivot_table(index="variant", columns="scenario",
                                              values=["detection", "fpr_normal", "alert_fond", "roc_auc"],
@@ -194,21 +223,95 @@ def main():
         for r in rows:
             if r["variant"] == best["variant"]:
                 h = r["hosts"]
-                print(f"  {r['scenario']:<16} machine infectée classée {h['rank']} sur {h['n_hosts']} | "
+                print(f"  {r['scenario']:<16} machines infectées classées {h['ranks']} sur {h['n_hosts']} | "
                       f"en tête : {h['top'][:3]}")
         print(f"\n{best['variant']}, AE adapté, fausses alertes par machine normale :",
               ", ".join(f"{h} {v:.1%}" for h, v in best["fpr_by_host"].items()))
         print(f"\n{best['variant']}, AE adapté, détection par service :")
         for svc, d in sorted(best["by_service"].items(), key=lambda kv: -kv[1]["size"]):
             print(f"  {svc:<18} {int(d['size']):>7,} flux  {d['mean']:.1%}")
+    return {"pcap": pcap.name, "window_hours": args.hours, "start": args.start, "contaminated": args.contaminated,
+            "infected": list(infected), "normal_hosts": NORMAL_HOSTS, "counts": counts.to_dict(),
+            "results": results}
 
+
+def summary_table(all_res: dict, model: str) -> pd.DataFrame:
+    """Une ligne par scénario : variante finale, autoencodeurs adaptés."""
+    rows = []
+    for sc, res in all_res.items():
+        r = [x for x in res["results"].get(model, []) if x["scenario"] == "AE adapté" and "by_service" in x]
+        if not r:
+            continue
+        r, h = r[0], r[0]["hosts"]
+        rows.append({"scénario": sc, "botnet": CTU13[sc][1], "infectées": len(CTU13[sc][2]),
+                     "flux botnet": res["counts"].get("botnet", 0), "détection": r["detection"],
+                     "fausses alertes": r["fpr_normal"], "ROC-AUC": r["roc_auc"],
+                     "meilleur rang": h["rank"], "infectées en tête": h["infected_in_top"],
+                     "machines": h["n_hosts"]})
+    return pd.DataFrame(rows).set_index("scénario")
+
+
+def main():
+    p = argparse.ArgumentParser(description="Teste ZeroDay-AI sur les botnets de CTU-13.")
+    p.add_argument("pcap", type=Path, nargs="?", help="une capture quelconque (avec --infected)")
+    p.add_argument("--scenario", help="numéro de scénario de CTU-13 (1 à 13) ou « all » ; captures lues dans CSV/")
+    p.add_argument("--hours", type=float, default=3.0, help="durée de la fenêtre analysée")
+    p.add_argument("--start", type=float, help="début de la fenêtre (horodatage Unix ; défaut : début du fichier)")
+    p.add_argument("--infected", nargs="+", help="machines infectées (défaut : celles du scénario)")
+    p.add_argument("--models", nargs="+", default=["ZeroDay-AI", "ZeroDay-AI-sans-Bot"],
+                   help="dossiers dans models/ (ou chemins)")
+    p.add_argument("--max-fond", type=int, default=300_000,
+                   help="flux locaux hors botnet pour l'adaptation des AE, et autant pour la recalibration")
+    p.add_argument("--contaminated", action="store_true",
+                   help="le trafic d'adaptation contient aussi le botnet (machine déjà infectée à l'enregistrement)")
+    p.add_argument("--quick", action="store_true")
+    args = p.parse_args()
+    t0 = time.time()
+    if (args.pcap is None) == (args.scenario is None):
+        p.error("donner soit une capture, soit --scenario")
+    suffix = "_contamine" if args.contaminated else ""
     RESULTS.mkdir(exist_ok=True)
-    out = RESULTS / f"ctu13_sc13{'_contamine' if args.contaminated else ''}.json"
-    out.write_text(json.dumps({"pcap": args.pcap.name, "window_hours": args.hours, "start": args.start,
-                               "contaminated": args.contaminated,
-                               "infected": args.infected, "normal_hosts": NORMAL_HOSTS,
-                               "counts": counts.to_dict(), "results": results}, indent=2, ensure_ascii=False))
-    print(f"\n-> {out} ({(time.time() - t0) / 60:.1f} min)")
+
+    if args.pcap is not None:
+        res = run_capture(args.pcap, args.infected or INFECTED_SC13, args)
+        out = RESULTS / f"ctu13_{args.pcap.name.split('.')[0]}{suffix}.json"
+        out.write_text(json.dumps(res, indent=2, ensure_ascii=False))
+        print(f"\n-> {out} ({(time.time() - t0) / 60:.1f} min)")
+        return
+
+    numbers = list(CTU13) if args.scenario == "all" else [int(args.scenario)]
+    all_res = {}
+    for sc in numbers:
+        stem, botnet, infected = CTU13[sc]
+        files = sorted((ROOT / "CSV").glob(f"{stem}.truncated.pcap*"))
+        if not files:
+            print(f"\n#### Scénario {sc} ({botnet}) : capture {stem}.truncated.pcap.bz2 absente de CSV/, ignoré")
+            continue
+        print(f"\n#################### Scénario {sc} : {botnet}, {len(infected)} machine(s) infectée(s) "
+              f"####################")
+        try:
+            all_res[sc] = run_capture(files[0], args.infected or infected, args)
+        except Exception as e:                    # un scénario illisible ne doit pas arrêter les autres
+            print(f"  échec du scénario {sc} : {type(e).__name__}: {e}")
+            continue
+        out = RESULTS / f"ctu13_sc{sc}{suffix}.json"
+        out.write_text(json.dumps({"scenario": sc, "botnet": botnet, **all_res[sc]}, indent=2, ensure_ascii=False))
+
+    if len(numbers) > 1:
+        summary = {}
+        for model in args.models:
+            name = Path(model).name
+            tab = summary_table(all_res, name)
+            if tab.empty:
+                continue
+            summary[name] = tab.reset_index().to_dict("records")
+            print(f"\n======== {name} : autoencodeurs adaptés, variante finale ========")
+            print(tab.to_string(formatters={c: "{:.1%}".format for c in ("détection", "fausses alertes")}
+                                | {"ROC-AUC": "{:.3f}".format}))
+        out = RESULTS / f"ctu13_all{suffix}.json"
+        out.write_text(json.dumps({"hours": args.hours, "contaminated": args.contaminated, "summary": summary},
+                                  indent=2, ensure_ascii=False))
+    print(f"\n-> results/ctu13_*{suffix}.json ({(time.time() - t0) / 60:.1f} min)")
 
 
 if __name__ == "__main__":
