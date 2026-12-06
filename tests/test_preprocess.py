@@ -43,9 +43,9 @@ def test_build_writes_parquet(built, tmp_path):
 def test_build_cleans_values(built):
     feats = built.columns.difference(["Label", "Family", "Day", "split"])
     assert np.isfinite(built[feats].to_numpy()).all()
-    assert len(built) == 60 - 1 - 1          # une ligne Inf, un doublon
+    assert len(built) == 60 - 1 - 1          # one Inf row, one duplicate
     assert (built["Flow Duration"] >= 0).all()
-    assert (built["Init_Win_bytes_forward"] == -1).any()   # le -1 légitime est conservé
+    assert (built["Init_Win_bytes_forward"] == -1).any()   # the legitimate -1 is kept
 
 
 def test_build_drops_constant_columns(built):
@@ -55,17 +55,17 @@ def test_build_drops_constant_columns(built):
 def test_build_families_and_splits(built):
     assert set(built.Family) == {"BENIGN", "DDoS", "WebAttack"}
     attacks = built[built.Label != "BENIGN"]
-    assert (attacks.split == "test").all()     # aucune attaque à l'entraînement
+    assert (attacks.split == "test").all()     # no attack in training
     assert set(built[built.Label == "BENIGN"].split) == {"train", "val", "test"}
 
 
 def test_build_rejects_unknown_label(raw_csv_dir, tmp_path):
     path = raw_csv_dir / "Monday-WorkingHours.pcap_ISCX.csv"
     path.write_text(path.read_text(encoding="latin-1").replace("DDoS", "Alien"), encoding="latin-1")
-    with pytest.raises(SystemExit, match="Labels inconnus"):
+    with pytest.raises(SystemExit, match="Unknown labels"):
         build(raw_csv_dir, tmp_path / "x.parquet")
 
 
 def test_build_fails_without_csv(tmp_path):
-    with pytest.raises(SystemExit, match="Aucun CSV"):
+    with pytest.raises(SystemExit, match="No CSV"):
         build(tmp_path, tmp_path / "x.parquet")

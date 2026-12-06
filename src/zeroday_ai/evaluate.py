@@ -1,7 +1,7 @@
-"""Évaluation commune à tous les détecteurs d'anomalies.
+"""Evaluation shared by all anomaly detectors.
 
-Le seuil d'alerte est fixé UNIQUEMENT sur le bénin de validation (aucune information sur les
-attaques), pour un taux de faux positifs cible : c'est la situation réelle face à un zero-day.
+The alert threshold is set ONLY on the benign validation traffic (no information about the
+attacks), for a target false positive rate: this is the real situation facing a zero-day.
 """
 import json
 
@@ -17,7 +17,7 @@ from zeroday_ai.common import RESULTS
 
 
 def evaluate_scores(name: str, val_scores, test_scores, test_meta: pd.DataFrame, target_fpr=0.01):
-    """Scores : plus c'est élevé, plus c'est anormal."""
+    """Scores: the higher, the more anomalous."""
     RESULTS.mkdir(exist_ok=True)
     val_scores, test_scores = np.asarray(val_scores), np.asarray(test_scores)
     threshold = float(np.quantile(val_scores, 1 - target_fpr))
@@ -48,23 +48,23 @@ def evaluate_scores(name: str, val_scores, test_scores, test_meta: pd.DataFrame,
     per_attack = pd.DataFrame(rows)
 
     print(f"\n===== {name} =====")
-    print(f"Seuil (FPR cible {target_fpr:.0%} sur val) : {threshold:.4g}")
-    print(f"FPR test : {overall['test_fpr']:.2%} | Détection globale : {overall['detection_rate']:.2%} | "
-          f"ROC-AUC : {overall['roc_auc']:.4f} | PR-AUC : {overall['pr_auc']:.4f}\n")
+    print(f"Threshold (target FPR {target_fpr:.0%} on val): {threshold:.4g}")
+    print(f"Test FPR: {overall['test_fpr']:.2%} | Overall detection: {overall['detection_rate']:.2%} | "
+          f"ROC-AUC: {overall['roc_auc']:.4f} | PR-AUC: {overall['pr_auc']:.4f}\n")
     for level in ("Family", "Label"):
         t = per_attack[per_attack.level == level].drop(columns="level").sort_values("detection_rate")
         t["detection_rate"] = t.detection_rate.map("{:.1%}".format)
         t["roc_auc"] = t.roc_auc.map("{:.4f}".format)
-        print(f"Par {level} :\n{t.to_string(index=False)}\n")
+        print(f"By {level}:\n{t.to_string(index=False)}\n")
 
     cm = confusion_matrix(is_attack, alert, labels=[False, True])
     tn, fp, fn, tp = (int(v) for v in cm.ravel())
     overall["confusion_matrix"] = {"TN": tn, "FP": fp, "FN": fn, "TP": tp}
     overall["precision"] = tp / (tp + fp) if tp + fp else 0.0
-    print("Matrice de confusion (lignes = réel, colonnes = prédit) :")
-    print(pd.DataFrame(cm, index=["Réel bénin", "Réel attaque"],
-                       columns=["Prédit normal", "Prédit alerte"]).to_string())
-    print(f"Précision des alertes : {overall['precision']:.2%}\n")
+    print("Confusion matrix (rows = actual, columns = predicted):")
+    print(pd.DataFrame(cm, index=["Actual benign", "Actual attack"],
+                       columns=["Predicted normal", "Predicted alert"]).to_string())
+    print(f"Alert precision: {overall['precision']:.2%}\n")
     plot_confusion(name, cm, test_meta, alert, threshold, target_fpr)
 
     with open(RESULTS / f"{name}_metrics.json", "w") as f:
@@ -76,8 +76,8 @@ def evaluate_scores(name: str, val_scores, test_scores, test_meta: pd.DataFrame,
         fpr, tpr, _ = roc_curve(np.r_[np.zeros(len(benign_scores)), np.ones(len(s))], np.r_[benign_scores, s])
         ax.plot(fpr, tpr, label=lab)
     ax.axvline(target_fpr, ls="--", c="grey", lw=0.8)
-    ax.set(xscale="log", xlim=(1e-4, 1), xlabel="Taux de faux positifs (log)", ylabel="Taux de détection",
-           title=f"{name} — attaques jamais vues à l'entraînement")
+    ax.set(xscale="log", xlim=(1e-4, 1), xlabel="False positive rate (log)", ylabel="Detection rate",
+           title=f"{name}: attacks never seen in training")
     ax.legend(loc="lower right")
     fig.tight_layout()
     fig.savefig(RESULTS / f"{name}_roc.png", dpi=130)
@@ -87,7 +87,7 @@ def evaluate_scores(name: str, val_scores, test_scores, test_meta: pd.DataFrame,
 
 
 def plot_confusion(name, cm, test_meta, alert, threshold, target_fpr):
-    """Gauche : matrice binaire bénin/attaque. Droite : même chose détaillée par type d'attaque."""
+    """Left: binary benign/attack matrix. Right: the same, broken down by attack type."""
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 7), gridspec_kw={"width_ratios": [1, 1.1]})
 
     pct = cm / cm.sum(axis=1, keepdims=True)
@@ -96,17 +96,17 @@ def plot_confusion(name, cm, test_meta, alert, threshold, target_fpr):
         for j in range(2):
             ax1.text(j, i, f"{cm[i, j]:,}\n({pct[i, j]:.1%})", ha="center", va="center", fontsize=12,
                      color="white" if pct[i, j] > 0.5 else "black")
-    ax1.set(xticks=[0, 1], yticks=[0, 1], xticklabels=["Normal", "Alerte"], yticklabels=["Bénin", "Attaque"],
-            xlabel="Prédit", ylabel="Réel",
-            title=f"Bénin vs attaque (seuil {threshold:.3g}, FPR cible {target_fpr:.0%})")
+    ax1.set(xticks=[0, 1], yticks=[0, 1], xticklabels=["Normal", "Alert"], yticklabels=["Benign", "Attack"],
+            xlabel="Predicted", ylabel="Actual",
+            title=f"Benign vs attack (threshold {threshold:.3g}, target FPR {target_fpr:.0%})")
 
     order = ["BENIGN"] + sorted(set(test_meta.Label) - {"BENIGN"})
     df = pd.DataFrame({"Label": test_meta.Label, "alert": alert})
     counts = df.groupby("Label").alert.agg(["size", "sum"]).reindex(order)
     m = np.c_[counts["size"] - counts["sum"], counts["sum"]].astype(int)
     mp = m / m.sum(axis=1, keepdims=True)
-    # Case correcte : Normal pour BENIGN, Alerte pour une attaque.
-    # Couleur : +% (vert) sur la case correcte, -% (rouge) sur la case erronée.
+    # Correct cell: Normal for BENIGN, Alert for an attack.
+    # Color: +% (green) on the correct cell, -% (red) on the wrong cell.
     correct = np.zeros_like(mp, dtype=bool)
     correct[0, 0] = True
     correct[1:, 1] = True
@@ -114,11 +114,11 @@ def plot_confusion(name, cm, test_meta, alert, threshold, target_fpr):
     for i in range(len(order)):
         for j in range(2):
             ax2.text(j, i, f"{m[i, j]:,} ({mp[i, j]:.1%})", ha="center", va="center", fontsize=9)
-    ax2.set(xticks=[0, 1], xticklabels=["Normal", "Alerte"], yticks=range(len(order)),
+    ax2.set(xticks=[0, 1], xticklabels=["Normal", "Alert"], yticks=range(len(order)),
             yticklabels=[f"{lab} (n={n:,})" for lab, n in zip(order, counts["size"], strict=True)],
-            xlabel="Prédit", title="Détail par type (vert = bonnes décisions, rouge = erreurs)")
+            xlabel="Predicted", title="By type (green = correct decisions, red = errors)")
 
-    fig.suptitle(f"{name} — matrice de confusion sur le test", fontsize=14)
+    fig.suptitle(f"{name}: confusion matrix on the test set", fontsize=14)
     fig.tight_layout()
     fig.savefig(RESULTS / f"{name}_confusion.png", dpi=130)
     plt.close(fig)

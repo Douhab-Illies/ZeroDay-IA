@@ -1,6 +1,6 @@
-"""Éléments d'interface de la démo : style, icônes, blocs HTML.
+"""Interface elements of the demo: style, icons, HTML blocks.
 
-Tout texte venant de l'utilisateur (nom de fichier, adresses) passe par html.escape.
+All user-supplied text (file name, addresses) goes through html.escape.
 """
 from html import escape
 from urllib.parse import quote
@@ -10,7 +10,7 @@ import streamlit as st
 
 INK, MUTED, LINE, SUBTLE, ALERT = "#18181B", "#71717A", "#E4E4E7", "#F4F4F5", "#B91C1C"
 
-# Icônes Lucide (MIT), trait de 1,5 px
+# Lucide icons (MIT), 1.5 px stroke
 _ICONS = {
     "shield": '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 '
               '4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
@@ -26,7 +26,7 @@ _TONES = {"muted": MUTED, "ink": INK, "alert": ALERT}
 
 
 def _icon_css() -> str:
-    """Une classe CSS par icône et par teinte (st.html filtre <svg> et les images data:)."""
+    """One CSS class per icon and per tint (st.html filters <svg> and data: images)."""
     rules = []
     for name, paths in _ICONS.items():
         for tone, color in _TONES.items():
@@ -110,12 +110,12 @@ def inject_css():
 
 def brand():
     st.sidebar.html(f'<div class="zd-brand">{icon("shield", 18, "ink")} ZeroDay-AI</div>'
-                    '<div class="zd-muted" style="margin-top:4px">Détection d\'attaques réseau, '
-                    'y compris jamais vues.</div>')
+                    '<div class="zd-muted" style="margin-top:4px">Network attack detection, '
+                    'including never-seen attacks.</div>')
 
 
 def stats(items: list[tuple[str, str, str | None, bool]]):
-    """[(libellé, valeur, complément, en alerte)] -> rangée de chiffres séparés par des filets."""
+    """[(label, value, note, alert)] -> row of figures separated by rules."""
     cells = "".join(
         f'<div class="zd-stat"><div class="label">{escape(lab)}</div>'
         f'<div class="value{" alert" if hot else ""}">{escape(val)}'
@@ -149,15 +149,15 @@ def steps(items: list[tuple[str, str]]):
 
 
 def attack_list(rows: list[dict]):
-    """Profils détectés : une ligne par profil, sans carte."""
+    """Detected profiles: one row per profile, no card."""
     body = "".join(
-        f'<tr><td><span class="zd-dot"></span>{escape(r["profil"])}'
-        f'<div class="sub" style="margin-left:18px">{escape(r["cibles"])}</div></td>'
-        f'<td class="num">{r["incidents"]}</td><td class="num">{r["connexions"]}</td>'
-        f'<td class="sub">{escape(r["periode"])}</td></tr>'
+        f'<tr><td><span class="zd-dot"></span>{escape(r["profile"])}'
+        f'<div class="sub" style="margin-left:18px">{escape(r["targets"])}</div></td>'
+        f'<td class="num">{r["incidents"]}</td><td class="num">{r["connections"]}</td>'
+        f'<td class="sub">{escape(r["period"])}</td></tr>'
         for r in rows)
-    st.html('<table class="zd-list"><thead><tr><th>Profil</th><th class="num">Incidents</th>'
-            '<th class="num">Connexions en alerte</th><th>Période (UTC)</th></tr></thead>'
+    st.html('<table class="zd-list"><thead><tr><th>Profile</th><th class="num">Incidents</th>'
+            '<th class="num">Connections in alert</th><th>Period (UTC)</th></tr></thead>'
             f'<tbody>{body}</tbody></table>')
 
 

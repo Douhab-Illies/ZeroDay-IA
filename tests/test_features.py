@@ -19,7 +19,7 @@ def test_transformer_output(rng):
     tf = make_transformer().fit(X)
     out = tf.transform(np.vstack([X, np.full((1, 4), 1e30, np.float32)]))
     assert out.dtype == np.float32
-    assert out.max() <= 10 and out.min() >= -10      # écrêtage, même pour une valeur extrême
+    assert out.max() <= 10 and out.min() >= -10      # clipping, even for an extreme value
     np.testing.assert_allclose(out[:500].mean(axis=0), 0, atol=1e-4)
 
 
@@ -33,7 +33,7 @@ def test_port_groups(port, group):
     groups = [c for c in df.columns if c.startswith("port_")]
     assert "Destination Port" not in df.columns
     assert df[group].iloc[0] == 1
-    assert df[groups].sum(axis=1).iloc[0] == 1     # exactement une catégorie par flux
+    assert df[groups].sum(axis=1).iloc[0] == 1     # exactly one category per flow
     assert len(groups) == len(PORT_GROUPS) + 3
 
 
@@ -41,9 +41,9 @@ def test_balanced_attack_index():
     labels = np.array(["DoS"] * 1000 + ["Bot"] * 10)
     idx = balanced_attack_index(labels, cap=100)
     assert (labels[idx] == "DoS").sum() == 100
-    assert (labels[idx] == "Bot").sum() == 10       # les petites classes sont gardées en entier
+    assert (labels[idx] == "Bot").sum() == 10       # small classes are kept whole
     assert np.all(np.diff(idx) > 0)
-    np.testing.assert_array_equal(idx, balanced_attack_index(labels, cap=100))   # déterministe
+    np.testing.assert_array_equal(idx, balanced_attack_index(labels, cap=100))   # deterministic
 
 
 @pytest.mark.parametrize("context, ports, tag", [

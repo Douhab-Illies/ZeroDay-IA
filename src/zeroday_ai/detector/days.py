@@ -1,24 +1,24 @@
-"""Évaluation « un jour mis de côté » : le modèle n'a jamais vu le jour testé.
+""""Held-out day" evaluation: the model has never seen the tested day.
 
-CIC-IDS2017 couvre 5 jours, et chaque famille d'attaques n'apparaît qu'un seul jour (force brute le
-mardi, DoS et Heartbleed le mercredi, attaques web et infiltration le jeudi, bot, scan de ports et
-DDoS le vendredi). Pour chaque jour J :
-  - entraînement : trafic normal et attaques des 4 autres jours seulement ;
-  - test : tout le trafic de J, normal et attaques.
+CIC-IDS2017 covers 5 days, and each attack family appears on a single day (brute force on
+Tuesday, DoS and Heartbleed on Wednesday, web attacks and infiltration on Thursday, bot, port scan
+and DDoS on Friday). For each day D:
+  - training: normal traffic and attacks of the 4 other days only;
+  - test: all the traffic of D, normal and attacks.
 
-C'est plus strict que le découpage aléatoire 60/20/20 de l'évaluation principale, où le trafic
-normal de test vient des mêmes heures que celui d'entraînement. Ici, le seuil fixé pour 1 % de
-fausses alertes doit tenir sur une journée entière jamais vue, et les attaques du jour sont toutes
-de familles absentes de l'entraînement.
+This is stricter than the random 60/20/20 split of the main evaluation, where the normal test
+traffic comes from the same hours as the training traffic. Here, the threshold set for 1% false
+alerts must hold on a whole never-seen day, and the day's attacks all belong to families absent
+from training.
 
-Erreurs d'étiquetage : une partie du trafic « BENIGN » de CIC-IDS2017 est en réalité un scan de ports
-(surtout le jeudi, 15 % du bénin, et le vendredi, 8 %). Les fausses alertes sont donc aussi données
-hors trafic « bénin » dont la source contacte au moins SCAN_PORTS ports différents en une minute.
+Labeling errors: part of the "BENIGN" traffic of CIC-IDS2017 is actually a port scan (mostly on
+Thursday, 15% of benign, and Friday, 8%). False alerts are therefore also given excluding
+"benign" traffic whose source contacts at least SCAN_PORTS different ports within a minute.
 
-Seuil adaptatif (detector/adaptive.py) : pour le modèle final, le jour testé est aussi rejoué minute
-par minute avec un seuil recalculé sur les 3 heures précédentes, sans étiquette.
+Adaptive threshold (detector/adaptive.py): for the final model, the tested day is also replayed
+minute by minute with a threshold recomputed on the previous 3 hours, without labels.
 
-Usage : zeroday-ai days [--quick] [--no-context]
+Usage: zeroday-ai days [--quick] [--no-context]
 """
 import argparse
 import json
@@ -33,24 +33,23 @@ from zeroday_ai.detector.adaptive import AdaptiveThreshold
 from zeroday_ai.detector.data import balanced_attack_index, load_dataset, variant_tag
 from zeroday_ai.detector.model import ZeroDayAI
 
-SCAN_PORTS = 100      # bénin qui ressemble à un scan : source vers >= 100 ports distincts en 1 min
+SCAN_PORTS = 100      # benign that looks like a scan: source to >= 100 distinct ports in 1 min
 DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
-JOURS = dict(zip(DAYS, ["lundi", "mardi", "mercredi", "jeudi", "vendredi"], strict=True))
 VARIANTS = {
     "AE": (["autoencoder"], "max"),
-    "Comportement": (["behavior"], "max"),
+    "Behavior": (["behavior"], "max"),
     "GBM": (["gbm"], "max"),
-    "AE+GBM somme": (["autoencoder", "gbm"], "sum"),
-    "AE+Comp.+GBM somme": (["autoencoder", "behavior", "gbm"], "sum"),
+    "AE+GBM sum": (["autoencoder", "gbm"], "sum"),
+    "AE+Beh.+GBM sum": (["autoencoder", "behavior", "gbm"], "sum"),
 }
 
 
 def run_day(X, feats, lab, fam, day, held, scanlike, minute=None, seed=SEED, quick=False, cap=20_000,
             save_scores=None):
-    """Entraîne sans le jour `held`, teste sur ce jour. Renvoie les lignes de résultats.
+    """Trains without day `held`, tests on that day. Returns the result rows.
 
-    save_scores : dossier où écrire les surprises de chaque connexion testée et du bénin de référence,
-    avec leur minute (pour étudier un seuil adaptatif sans réentraîner).
+    save_scores: folder where the surprises of each tested connection and of the reference benign
+    traffic are written, with their minute (to study an adaptive threshold without retraining).
     """
     benign = lab == "BENIGN"
     rng = np.random.default_rng(seed)
@@ -65,8 +64,8 @@ def run_day(X, feats, lab, fam, day, held, scanlike, minute=None, seed=SEED, qui
     if quick:
         b_tr, b_va, b_te = (rng.choice(a, min(len(a), n), replace=False) for a, n in
                             ((b_tr, 150_000), (b_va, 60_000), (b_te, 60_000)))
-    print(f"  bénin train {len(b_tr):,} / val {len(b_va):,} / test {len(b_te):,} | attaques connues "
-          f"{len(known):,} ({', '.join(sorted(set(fam[known])))}) | attaques testées {len(test_att):,}")
+    print(f"  benign train {len(b_tr):,} / val {len(b_va):,} / test {len(b_te):,} | known attacks "
+          f"{len(known):,} ({', '.join(sorted(set(fam[known])))}) | tested attacks {len(test_att):,}")
 
     model = ZeroDayAI(feats, seed=seed, log=lambda *a: None)
     model.fit_unsupervised(X[b_tr], X[b_va], epochs=5 if quick else 60)
@@ -76,7 +75,7 @@ def run_day(X, feats, lab, fam, day, held, scanlike, minute=None, seed=SEED, qui
     S_a = model.surprisals(X[test_att]) if len(test_att) else None
     if save_scores is not None and minute is not None:
         save_scores.mkdir(parents=True, exist_ok=True)
-        ref = b_va[~(np.random.default_rng(SEED).random(len(b_va)) < 0.5)]    # moitié B de calibrate()
+        ref = b_va[~(np.random.default_rng(SEED).random(len(b_va)) < 0.5)]    # half B of calibrate()
         te = np.r_[b_te, test_att]
         np.savez_compressed(
             save_scores / f"{held}.npz",
@@ -93,7 +92,7 @@ def run_day(X, feats, lab, fam, day, held, scanlike, minute=None, seed=SEED, qui
         sb = model.fuse(S_b, comps, mode)
         clean = ~scanlike[b_te]
         row = {"day": held, "variant": name, "n_benign": len(b_te), "fpr": float((sb > thr).mean()),
-               "fpr_hors_scans": float((sb[clean] > thr).mean()), "part_scans": float(1 - clean.mean()),
+               "fpr_no_scans": float((sb[clean] > thr).mean()), "scan_share": float(1 - clean.mean()),
                "families": {}}
         if S_a is not None:
             sa = model.fuse(S_a, comps, mode)
@@ -102,7 +101,7 @@ def run_day(X, feats, lab, fam, day, held, scanlike, minute=None, seed=SEED, qui
             for f in np.unique(fam[test_att]):
                 m = fam[test_att] == f
                 row["families"][f] = {"n": int(m.sum()), "detection": float((sa[m] > thr).mean())}
-        if name == list(VARIANTS)[-1] and minute is not None:          # modèle final seulement
+        if name == list(VARIANTS)[-1] and minute is not None:          # final model only
             row.update(adaptive_eval(model, comps, mode, S_b, S_a, b_te, test_att, b_va, minute, day,
                                      fam, scanlike))
         rows.append(row)
@@ -110,8 +109,8 @@ def run_day(X, feats, lab, fam, day, held, scanlike, minute=None, seed=SEED, qui
 
 
 def adaptive_eval(model, comps, mode, S_b, S_a, b_te, test_att, b_va, minute, day, fam, scanlike):
-    """Rejoue le jour testé avec le seuil adaptatif (référence : moitié B du bénin de validation)."""
-    ref_idx = b_va[~(np.random.default_rng(SEED).random(len(b_va)) < 0.5)]     # moitié B de calibrate()
+    """Replays the tested day with the adaptive threshold (reference: half B of the benign validation traffic)."""
+    ref_idx = b_va[~(np.random.default_rng(SEED).random(len(b_va)) < 0.5)]     # half B of calibrate()
     ref_key = np.array([DAYS.index(d) for d in day[ref_idx]]) * 10_000 + minute[ref_idx]
     ada = AdaptiveThreshold(model.fuse(model.val_ref, comps, mode), ref_key, model.target_fpr)
     te = np.r_[b_te, test_att] if S_a is not None else b_te
@@ -121,7 +120,7 @@ def adaptive_eval(model, comps, mode, S_b, S_a, b_te, test_att, b_va, minute, da
     alert = s > ada.thresholds(s, minute[te])
     nb = len(b_te)
     clean = ~scanlike[b_te]
-    out = {"adaptive_fpr": float(alert[:nb].mean()), "adaptive_fpr_hors_scans": float(alert[:nb][clean].mean()),
+    out = {"adaptive_fpr": float(alert[:nb].mean()), "adaptive_fpr_no_scans": float(alert[:nb][clean].mean()),
            "adaptive_families": {}}
     if S_a is not None:
         fa = fam[test_att]
@@ -135,9 +134,9 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--quick", action="store_true")
     p.add_argument("--no-context", action="store_true")
-    p.add_argument("--ports", action="store_true", help="avec les catégories de port (défaut : sans)")
+    p.add_argument("--ports", action="store_true", help="with the port categories (default: without)")
     p.add_argument("--save-scores", action="store_true",
-                   help="garde les surprises par connexion dans results/days_scores/ (étude du seuil adaptatif)")
+                   help="keeps the per-connection surprises in results/days_scores/ (adaptive threshold study)")
     args = p.parse_args()
     t0 = time.time()
     df, feats = load_dataset(context=not args.no_context, ports=args.ports)
@@ -148,40 +147,39 @@ def main():
 
     rows = []
     for held in DAYS:
-        print(f"\n== Jour mis de côté : {JOURS[held]} ==")
+        print(f"\n== Held-out day: {held} ==")
         r = run_day(X, feats, lab, fam, day, held, scanlike,
                     df["Minute"].to_numpy() if "Minute" in df else None, quick=args.quick,
                     save_scores=RESULTS / "days_scores" if args.save_scores else None)
         rows += r
         for x in r:
             fams = ", ".join(f"{f} {v['detection']:.1%}" for f, v in x["families"].items())
-            print(f"  {x['variant']:<20} fausses alertes {x['fpr']:.2%} (hors scans {x['fpr_hors_scans']:.2%})"
-                  + (f" | détection {x['detection']:.1%} ({fams})" if "detection" in x else ""))
+            print(f"  {x['variant']:<20} false alerts {x['fpr']:.2%} (excluding scans {x['fpr_no_scans']:.2%})"
+                  + (f" | detection {x['detection']:.1%} ({fams})" if "detection" in x else ""))
 
     res = pd.DataFrame(rows)
     fpr = res.pivot(index="day", columns="variant", values="fpr").loc[DAYS]
-    fpr.index = [JOURS[d] for d in fpr.index]
-    clean = res.pivot(index="day", columns="variant", values="fpr_hors_scans").loc[DAYS]
+    clean = res.pivot(index="day", columns="variant", values="fpr_no_scans").loc[DAYS]
     clean.index = fpr.index
-    share = res.groupby("day").part_scans.first().loc[DAYS]
-    print("\n======== Fausses alertes sur le jour jamais vu (cible 1 %) ========")
+    share = res.groupby("day").scan_share.first().loc[DAYS]
+    print("\n======== False alerts on the never-seen day (target 1%) ========")
     print(fpr.to_string(float_format="{:.2%}".format))
-    print("\n======== Idem, hors bénin qui ressemble à un scan ========")
-    print(clean.assign(**{"part du bénin écartée": share.to_numpy()}).to_string(float_format="{:.2%}".format))
+    print("\n======== Same, excluding benign traffic that looks like a scan ========")
+    print(clean.assign(**{"share of benign excluded": share.to_numpy()}).to_string(float_format="{:.2%}".format))
     ada = res.dropna(subset=["adaptive_fpr"]).set_index("day").loc[DAYS]
-    print(f"\n======== {list(VARIANTS)[-1]} : seuil fixe ou adaptatif ========")
+    print(f"\n======== {list(VARIANTS)[-1]}: fixed or adaptive threshold ========")
     print(pd.DataFrame({
-        "fixe": ada.fpr, "adaptatif": ada.adaptive_fpr,
-        "fixe, hors scans": ada.fpr_hors_scans, "adaptatif, hors scans": ada.adaptive_fpr_hors_scans,
-    }).rename(index=JOURS).to_string(float_format="{:.2%}".format))
+        "fixed": ada.fpr, "adaptive": ada.adaptive_fpr,
+        "fixed, excl. scans": ada.fpr_no_scans, "adaptive, excl. scans": ada.adaptive_fpr_no_scans,
+    }).to_string(float_format="{:.2%}".format))
     for d, x in ada.iterrows():
         if x["adaptive_families"]:
-            print(f"  {JOURS[d]:<9} détection fixe / adaptatif : " + ", ".join(
+            print(f"  {d:<9} detection fixed / adaptive: " + ", ".join(
                 f"{f} {x['families'][f]['detection']:.1%} / {v:.1%}" for f, v in x["adaptive_families"].items()))
     fam_rows = [{"family": f, "variant": x["variant"], "detection": v["detection"], "n": v["n"]}
                 for x in rows for f, v in x["families"].items()]
     det = pd.DataFrame(fam_rows).pivot(index="family", columns="variant", values="detection")
-    print("\n======== Détection des familles du jour jamais vu ========")
+    print("\n======== Detection of the never-seen day's families ========")
     print(det.to_string(float_format="{:.1%}".format))
 
     tag = variant_tag(not args.no_context, args.ports)

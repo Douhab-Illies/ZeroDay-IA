@@ -1,24 +1,24 @@
-"""Seuil adaptatif : recalculé chaque minute sur le trafic récent, sans étiquette.
+"""Adaptive threshold: recomputed every minute on recent traffic, without labels.
 
-Un seuil fixé une fois pour 1 % de fausses alertes dérive dès que le trafic change (autre jour,
-autre réseau). Ici, le seuil de la minute t est recalculé à partir des connexions des `window`
-minutes précédentes (jamais de la minute t elle-même : utilisable en temps réel).
+A threshold set once for 1% false alerts drifts as soon as the traffic changes (another day,
+another network). Here, the threshold of minute t is recomputed from the connections of the
+`window` previous minutes (never from minute t itself: usable in real time).
 
-Le piège : le trafic récent contient aussi les attaques. Un simple quantile glissant (« quantile »)
-monte avec une attaque massive et finit par la masquer. La méthode retenue (« trimmed ») regarde le
-taux d'alertes minute par minute et ignore la part `trim` des minutes où il est le plus élevé : une
-attaque qui occupe moins de `trim` des minutes de la fenêtre ne déplace pas le seuil. Le seuil est
-choisi pour que ce taux, moyenné hors minutes ignorées, soit le même que sur le trafic de référence
-au seuil d'origine. Comme ce taux dépend du nombre de connexions par minute (plus de bruit dans une
-petite minute), la référence est découpée, dans l'ordre du temps, en groupes de la même taille que les
-minutes du trafic analysé.
+The trap: recent traffic also contains the attacks. A plain sliding quantile ("quantile") rises
+with a massive attack and ends up hiding it. The chosen method ("trimmed") looks at the alert
+rate minute by minute and ignores the `trim` share of minutes where it is highest: an attack
+that occupies less than `trim` of the window's minutes does not move the threshold. The threshold
+is chosen so that this rate, averaged over the remaining minutes, is the same as on the reference
+traffic at the original threshold. As this rate depends on the number of connections per minute
+(more noise in a small minute), the reference is cut, in time order, into groups of the same size
+as the minutes of the analyzed traffic.
 
-Enfin, la hausse du seuil est limitée à `max_rise` par heure : la dérive naturelle du trafic est lente
-(quelques dixièmes en plusieurs heures), alors qu'une attaque longue qui occupe l'essentiel d'une
-fenêtre encore courte (début de journée) le ferait sauter en quelques minutes. La baisse est libre.
-Le premier seuil, calculé dès que `min_minutes` minutes d'historique sont disponibles, n'est pas
-limité : sur un nouveau réseau, le seuil d'origine peut être très loin du bon, et cet écart n'est pas
-une dérive à freiner.
+Finally, the rise of the threshold is limited to `max_rise` per hour: the natural drift of traffic
+is slow (a few tenths over several hours), whereas a long attack that fills most of a still short
+window (start of the day) would make it jump within minutes. Decreases are free.
+The first threshold, computed as soon as `min_minutes` minutes of history are available, is not
+limited: on a new network, the original threshold may be very far from the right one, and that gap
+is not a drift to slow down.
 """
 import numpy as np
 
@@ -26,7 +26,7 @@ METHODS = ("static", "quantile", "trimmed")
 
 
 class _Groups:
-    """Groupes (minutes) précalculés une fois, pour évaluer vite le taux à de nombreux seuils."""
+    """Groups (minutes) precomputed once, to evaluate the rate quickly at many thresholds."""
 
     def __init__(self, groups):
         _, self.inv = np.unique(groups, return_inverse=True)
@@ -40,12 +40,12 @@ class _Groups:
 
 
 def trimmed_rate(scores, groups, x, trim):
-    """Moyenne par minute de la part des scores > x, sans la part `trim` des minutes les plus hautes."""
+    """Mean per minute of the share of scores > x, without the `trim` share of highest minutes."""
     return _Groups(groups).rate(np.asarray(scores), x, trim)
 
 
 def _solve(scores, groups, target, trim, iters=25):
-    """Plus petit seuil x tel que le taux « hors minutes agitées » soit <= target (il décroît avec x)."""
+    """Smallest threshold x such that the "trimmed" rate is <= target (it decreases with x)."""
     g = _Groups(groups)
     lo, hi = float(scores.min()) - 1e-6, float(scores.max())
     if g.rate(scores, lo, trim) <= target:
@@ -60,27 +60,27 @@ def _solve(scores, groups, target, trim, iters=25):
 
 
 class AdaptiveThreshold:
-    """Seuil recalculé chaque minute sur les `window` minutes précédentes.
+    """Threshold recomputed every minute on the `window` previous minutes.
 
-    ref_scores, ref_order : scores du bénin de référence et une clé de temps (minute, ou jour et
-    minute encodés en un entier) ; ils fixent le seuil d'origine et le taux d'alerte visé.
+    ref_scores, ref_order: scores of the reference benign traffic and a time key (minute, or day and
+    minute encoded as one integer); they set the original threshold and the target alert rate.
     """
 
-    MIN_MINUTES = 30                      # historique minimal avant de recalculer le seuil
+    MIN_MINUTES = 30                      # minimum history before recomputing the threshold
 
     def __init__(self, ref_scores, ref_order, target_fpr=0.01, window=180, trim=0.25, min_minutes=MIN_MINUTES,
                  max_rise=2.0, method="trimmed"):
         assert method in METHODS, method
         self.method, self.window, self.trim, self.min_minutes = method, window, trim, min_minutes
-        self.max_rise = max_rise          # hausse maximale du seuil par heure (None : pas de limite)
+        self.max_rise = max_rise          # maximum rise of the threshold per hour (None: no limit)
         self.target_fpr = target_fpr
         ref_scores = np.asarray(ref_scores, dtype=np.float64)
         self.static = float(np.quantile(ref_scores, 1 - target_fpr))
-        self._ref = ref_scores[np.argsort(np.asarray(ref_order), kind="stable")]    # dans l'ordre du temps
+        self._ref = ref_scores[np.argsort(np.asarray(ref_order), kind="stable")]    # in time order
         self._targets = {}
 
     def target_for(self, per_minute: float) -> float:
-        """Taux « hors minutes agitées » de la référence au seuil d'origine, groupes de `per_minute`."""
+        """"Trimmed" rate of the reference at the original threshold, groups of `per_minute`."""
         size = max(10, int(round(per_minute, -1 if per_minute < 1000 else -2)))
         if size not in self._targets:
             groups = np.arange(len(self._ref)) // size
@@ -88,7 +88,7 @@ class AdaptiveThreshold:
         return self._targets[size]
 
     def thresholds(self, scores, minutes):
-        """Seuil appliqué à chaque connexion (même ordre que `scores`), minute par minute."""
+        """Threshold applied to each connection (same order as `scores`), minute by minute."""
         scores = np.asarray(scores, dtype=np.float64)
         minutes = np.asarray(minutes).astype(np.int64)
         out = np.full(len(scores), self.static)
@@ -101,11 +101,11 @@ class AdaptiveThreshold:
         thr_sorted = np.full(len(s), self.static)
         prev, prev_t = self.static, None
         for i, t in enumerate(uniq):
-            lo = np.searchsorted(m, t - self.window, side="left")      # fenêtre [t - window, t[
+            lo = np.searchsorted(m, t - self.window, side="left")      # window [t - window, t[
             hi = starts[i]
             if len(np.unique(m[lo:hi])) < self.min_minutes:
                 prev, prev_t = self.static, None
-                continue                                     # pas encore assez d'historique : seuil d'origine
+                continue                                     # not enough history yet: original threshold
             ws, wm = s[lo:hi], m[lo:hi]
             if self.method == "quantile":
                 thr = float(np.quantile(ws, 1 - self.target_fpr))

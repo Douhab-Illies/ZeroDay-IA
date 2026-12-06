@@ -1,23 +1,23 @@
-"""Test inter-réseaux : ZeroDay-AI entraîné sur CIC-IDS2017, testé sur CSE-CIC-IDS2018.
+"""Cross-network test: ZeroDay-AI trained on CIC-IDS2017, tested on CSE-CIC-IDS2018.
 
-Les deux datasets viennent de réseaux différents (machines, période, infrastructure AWS pour 2018).
+The two datasets come from different networks (hosts, period, AWS infrastructure for 2018).
 
-Deux jeux de test 2018 :
-  - par défaut, la version par type d'attaque (14 types, sans IP) : features par flux uniquement ;
-  - --with-ips : la journée du 20/02/2018 de la version officielle, la seule avec les IP. Elle permet
-    de tester le modèle avec features de contexte (--context) sur du DDoS LOIC-HTTP.
---exclude FAMILLE retire une famille de l'entraînement 2017 : l'attaque devient un zero-day, testé en
-plus sur un autre réseau (par exemple --exclude DDoS avec --with-ips).
+Two 2018 test sets:
+  - by default, the version by attack type (14 types, no IPs): per-flow features only;
+  - --with-ips: the day of 20/02/2018 of the official version, the only one with IPs. It allows
+    testing the model with context features (--context) on DDoS LOIC-HTTP.
+--exclude FAMILY removes a family from the 2017 training: the attack becomes a zero-day, tested
+on another network as well (for example --exclude DDoS with --with-ips).
 
-Trois scénarios, du plus strict au plus réaliste :
-  - « sans adaptation » : modèle et seuil appris entièrement sur 2017 ;
-  - « seuil recalibré » : même modèle, mais calibration et seuil refaits sur du trafic BÉNIN de 2018 ;
-  - « AE adapté »       : en plus, l'autoencodeur est réentraîné sur du trafic bénin de 2018.
-                          Le gradient boosting, qui a besoin d'attaques étiquetées, reste celui de 2017.
-Aucun scénario n'utilise d'attaque étiquetée de 2018 : seulement du trafic normal du nouveau réseau,
-qu'on peut enregistrer sans rien savoir des attaques.
+Three scenarios, from the strictest to the most realistic:
+  - "no adaptation": model and threshold learned entirely on 2017;
+  - "recalibrated threshold": same model, but calibration and threshold redone on BENIGN 2018 traffic;
+  - "adapted AE": in addition, the autoencoder is retrained on benign 2018 traffic.
+                  Gradient boosting, which needs labeled attacks, stays the 2017 one.
+No scenario uses any labeled 2018 attack: only normal traffic of the new network, which can be
+recorded without knowing anything about the attacks.
 
-Usage : zeroday-ai cross-dataset [--no-ports] [--with-ips [--context]] [--exclude DDoS]
+Usage: zeroday-ai cross-dataset [--no-ports] [--with-ips [--context]] [--exclude DDoS]
 """
 import argparse
 import json
@@ -39,25 +39,25 @@ from zeroday_ai.detector.model import ZeroDayAI
 VARIANTS = {
     "AE": (["autoencoder"], "max"),
     "GBM": (["gbm"], "max"),
-    "AE+GBM somme": (["autoencoder", "gbm"], "sum"),
+    "AE+GBM sum": (["autoencoder", "gbm"], "sum"),
 }
-SCENARIOS = ("sans adaptation", "seuil recalibré", "AE adapté")
-MIN_FLOWS = 100  # en dessous, un taux de détection n'a pas de sens (attaques ratées de 2018)
-MAX_USABLE_FPR = 0.05  # au-delà, les détections ne veulent rien dire : la colonne est grisée
+SCENARIOS = ("no adaptation", "recalibrated threshold", "adapted AE")
+MIN_FLOWS = 100  # below this, a detection rate is meaningless (failed 2018 attacks)
+MAX_USABLE_FPR = 0.05  # above this, detections mean nothing: the column is grayed out
 
 
 def load_2018(features, max_benign, with_ips=False, seed=SEED):
     path = PROCESSED_2018_CTX if with_ips else PROCESSED_2018
     if not path.exists():
-        raise SystemExit("Données 2018 absentes : lance d'abord "
-                         f"`zeroday-ai preprocess --cic2018{' --context' * with_ips}`.")
+        raise SystemExit("No 2018 data: run "
+                         f"`zeroday-ai preprocess --cic2018{' --context' * with_ips}` first.")
     df = add_port_features(pd.read_parquet(path))
     missing = [f for f in features if f not in df.columns]
     if missing:
-        raise SystemExit(f"Features absentes de 2018 : {missing}")
+        raise SystemExit(f"Features missing from 2018: {missing}")
     rng = np.random.default_rng(seed)
     benign = np.flatnonzero((df.Label == "BENIGN").to_numpy())
-    # Trois lots de bénin disjoints : entraînement de l'AE adapté, recalibration, test
+    # Three disjoint benign batches: training of the adapted AE, recalibration, test
     benign = rng.permutation(benign)[: 3 * max_benign]
     train_b, recal, test_b = np.array_split(benign, 3)
     attacks = np.flatnonzero((df.Label != "BENIGN").to_numpy())
@@ -67,11 +67,11 @@ def load_2018(features, max_benign, with_ips=False, seed=SEED):
 
 
 class AdaptedAE:
-    """Autoencodeurs réentraînés sur le bénin de 2018, combinés au gradient boosting de 2017.
+    """Autoencoders retrained on 2018 benign traffic, combined with the 2017 gradient boosting.
 
-    Expose la même interface que ZeroDayAI (surprisals, fuse, threshold_for) pour evaluate().
-    Les deux modèles sont calibrés sur le même lot de bénin, découpé de la même façon (même graine) :
-    leurs surprises de référence sont donc alignées flux par flux.
+    Exposes the same interface as ZeroDayAI (surprisals, fuse, threshold_for) for evaluate().
+    Both models are calibrated on the same benign batch, split the same way (same seed):
+    their reference surprises are therefore aligned flow by flow.
     """
 
     fuse = staticmethod(ZeroDayAI.fuse)
@@ -105,14 +105,14 @@ def evaluate(model, S_b, S_a, meta_a):
                              "detection_rate": float((s > thr).mean()),
                              "roc_auc": float(roc_auc_score(y, np.r_[sb, s]))})
         valid = meta_a.Label.map(meta_a.Label.value_counts()) >= MIN_FLOWS
-        rows.append({"variant": name, "level": "Total", "attack": f"Total (types >= {MIN_FLOWS} flux)",
+        rows.append({"variant": name, "level": "Total", "attack": f"Total (types >= {MIN_FLOWS} flows)",
                      "n": int(valid.sum()), "fpr": fpr, "detection_rate": float((sa[valid.to_numpy()] > thr).mean()),
                      "roc_auc": np.nan})
     return pd.DataFrame(rows)
 
 
 def detection_table(res: pd.DataFrame):
-    """(taux de détection par famille, taux de faux positifs) avec les colonnes (scénario, variante)."""
+    """(detection rate per family, false positive rate) with (scenario, variant) columns."""
     fam = res[res.level.isin(["Family", "Total"])]
     det = fam.pivot_table(index="attack", columns=["scenario", "variant"], values="detection_rate", sort=False)
     det = det.reindex(columns=pd.MultiIndex.from_product([SCENARIOS, VARIANTS]))
@@ -121,15 +121,15 @@ def detection_table(res: pd.DataFrame):
 
 
 def output_tag(context, ports, with_ips, exclude):
-    """Suffixe des fichiers : _noctx_noports (par défaut), _20fev_noports, _20fev_noports_sans-DDoS..."""
-    return ("_20fev" if with_ips else "") + variant_tag(context, ports) + (f"_sans-{exclude}" if exclude else "")
+    """File suffix: _noctx_noports (default), _feb20_noports, _feb20_noports_no-DDoS..."""
+    return ("_feb20" if with_ips else "") + variant_tag(context, ports) + (f"_no-{exclude}" if exclude else "")
 
 
 def plot(json_path):
-    """Heatmap des résultats, régénérable sans recalcul : zeroday-ai cross-dataset [--no-ports] --replot"""
+    """Heatmap of the results, can be redrawn without recomputing: zeroday-ai cross-dataset [--no-ports] --replot"""
     data = json.loads(Path(json_path).read_text())
     det, fpr = detection_table(pd.DataFrame(data["rows"]))
-    fig, ax = plt.subplots(figsize=(15, max(3.5, 0.55 * det.shape[0] + 2.5)))
+    fig, ax = plt.subplots(figsize=(16, max(3.8, 0.55 * det.shape[0] + 2.8)))
     ax.imshow(det.to_numpy(), cmap="RdYlGn", vmin=0, vmax=1, aspect="auto")
     for j, col in enumerate(det.columns):
         unusable = fpr[col] > MAX_USABLE_FPR
@@ -138,47 +138,52 @@ def plot(json_path):
         for i in range(det.shape[0]):
             ax.text(j, i, f"{det.iat[i, j]:.0%}", ha="center", va="center", fontsize=10, zorder=3,
                     color="grey" if unusable else "black")
-    for k in range(1, len(SCENARIOS)):
-        ax.axvline(k * len(VARIANTS) - 0.5, c="black", lw=2, zorder=4)
-    labels = [f"{v}\n{s}\nFP {fpr[(s, v)]:.1%}" + ("\n⚠ inutilisable" if fpr[(s, v)] > MAX_USABLE_FPR else "")
-              for s, v in det.columns]
-    title = "Entraîné sur CIC-IDS2017"
+    nv = len(VARIANTS)
+    for k, scenario in enumerate(SCENARIOS):
+        if k:
+            ax.axvline(k * nv - 0.5, c="black", lw=2, zorder=4)
+        # scenario name once, above its block of variants
+        ax.annotate(scenario, xy=(k * nv + (nv - 1) / 2, 1), xycoords=("data", "axes fraction"),
+                    xytext=(0, 4), textcoords="offset points", ha="center", va="bottom", fontweight="bold")
+    labels = [f"{v.replace(' sum', chr(10) + 'sum')}\nFP {fpr[(s, v)]:.1%}"
+              + ("\n⚠ unusable" if fpr[(s, v)] > MAX_USABLE_FPR else "") for s, v in det.columns]
+    title = "Trained on CIC-IDS2017"
     if data.get("exclude"):
-        title += f" sans {data['exclude']}"
-    title += ", testé sur CSE-CIC-IDS2018"
-    title += " (20/02, avec IP)" if data.get("with_ips") else ""
-    title += f"\ncontexte : {'oui' if data.get('context') else 'non'}, ports : {'oui' if data['ports'] else 'non'}"
-    ax.set(xticks=range(det.shape[1]), xticklabels=labels, yticks=range(det.shape[0]), yticklabels=det.index,
-           title=title)
+        title += f" without {data['exclude']}"
+    title += ", tested on CSE-CIC-IDS2018"
+    title += " (20/02, with IPs)" if data.get("with_ips") else ""
+    title += f"\ncontext: {'yes' if data.get('context') else 'no'}, ports: {'yes' if data['ports'] else 'no'}"
+    ax.set(xticks=range(det.shape[1]), xticklabels=labels, yticks=range(det.shape[0]), yticklabels=det.index)
+    ax.set_title(title, pad=24)
     fig.tight_layout()
     fig.savefig(Path(json_path).with_suffix(".png"), dpi=130)
     plt.close(fig)
 
 
 def main():
-    p = argparse.ArgumentParser(description="Entraîne sur CIC-IDS2017 et teste sur CSE-CIC-IDS2018.")
-    p.add_argument("--no-ports", action="store_true", help="sans les catégories de port")
+    p = argparse.ArgumentParser(description="Trains on CIC-IDS2017 and tests on CSE-CIC-IDS2018.")
+    p.add_argument("--no-ports", action="store_true", help="without the port categories")
     p.add_argument("--with-ips", action="store_true",
-                   help="teste sur la journée du 20/02/2018 avec IP (`preprocess --cic2018 --context`)")
-    p.add_argument("--context", action="store_true", help="avec les features de contexte (implique --with-ips)")
-    p.add_argument("--exclude", choices=FAMILIES, help="famille retirée de l'entraînement 2017 (zero-day)")
+                   help="tests on the day of 20/02/2018 with IPs (`preprocess --cic2018 --context`)")
+    p.add_argument("--context", action="store_true", help="with the context features (implies --with-ips)")
+    p.add_argument("--exclude", choices=FAMILIES, help="family removed from the 2017 training (zero-day)")
     p.add_argument("--max-benign", type=int, default=1_000_000,
-                   help="flux bénins de 2018 pour la recalibration, et autant pour le test")
+                   help="benign 2018 flows for recalibration, and as many for the test")
     p.add_argument("--cap", type=int, default=20_000)
-    p.add_argument("--quick", action="store_true", help="test rapide sur un sous-échantillon")
-    p.add_argument("--replot", action="store_true", help="régénère seulement la figure depuis le JSON existant")
+    p.add_argument("--quick", action="store_true", help="quick test on a subsample")
+    p.add_argument("--replot", action="store_true", help="only redraws the figure from the existing JSON")
     args = p.parse_args()
     t0 = time.time()
     args.with_ips |= args.context
     tag = output_tag(args.context, not args.no_ports, args.with_ips, args.exclude)
-    if args.context:                # composant comportement : seulement avec les features de contexte
-        VARIANTS["Comportement"] = (["behavior"], "max")
-        VARIANTS["AE+Comp.+GBM somme"] = (["autoencoder", "behavior", "gbm"], "sum")
+    if args.context:                # behavior component: only with the context features
+        VARIANTS["Behavior"] = (["behavior"], "max")
+        VARIANTS["AE+Beh.+GBM sum"] = (["autoencoder", "behavior", "gbm"], "sum")
     if args.replot:
         plot(RESULTS / f"cross_dataset{tag}.json")
         return
 
-    # --- Entraînement sur 2017 : toutes les familles connues, sauf --exclude
+    # --- Training on 2017: all known families, except --exclude
     df, feats = load_dataset(context=args.context, ports=not args.no_ports)
     X = df[feats].to_numpy(np.float32)
     lab, split = df.Label.to_numpy(), df.split.to_numpy()
@@ -190,25 +195,25 @@ def main():
         rng = np.random.default_rng(0)
         b_tr, b_va = rng.choice(b_tr, 150_000, replace=False), rng.choice(b_va, 60_000, replace=False)
         args.max_benign = min(args.max_benign, 100_000)
-    print(f"Entraînement sur CIC-IDS2017 : {len(feats)} features, contexte={'oui' if args.context else 'non'}, "
-          f"ports={'non' if args.no_ports else 'oui'}, familles exclues : {args.exclude or 'aucune'}")
+    print(f"Training on CIC-IDS2017: {len(feats)} features, context={'yes' if args.context else 'no'}, "
+          f"ports={'no' if args.no_ports else 'yes'}, excluded family: {args.exclude or 'none'}")
     model = ZeroDayAI(feats, fusion=["autoencoder", "gbm"], mode="sum")
     model.fit_unsupervised(X[b_tr], X[b_va], epochs=5 if args.quick else 60)
     model.fit_supervised(X[b_tr], X[known], epochs=1 if args.quick else 12)
     model.calibrate(X[b_va])
     del df, X
 
-    # --- Test sur 2018
+    # --- Test on 2018
     X_train18, X_recal, X_b, X_a, meta_a = load_2018(feats, args.max_benign, with_ips=args.with_ips)
-    print(f"\nCSE-CIC-IDS2018 : {len(X_b):,} bénins de test, {len(X_a):,} attaques "
-          f"({len(X_recal):,} bénins pour la recalibration, {len(X_train18):,} pour l'AE adapté)")
+    print(f"\nCSE-CIC-IDS2018: {len(X_b):,} benign test flows, {len(X_a):,} attacks "
+          f"({len(X_recal):,} benign for recalibration, {len(X_train18):,} for the adapted AE)")
     results = []
     for scenario in SCENARIOS:
         current = model
-        if scenario == "seuil recalibré":
+        if scenario == "recalibrated threshold":
             model.calibrate(X_recal)
-        elif scenario == "AE adapté":
-            print("\nRéentraînement de l'autoencodeur sur le bénin 2018...")
+        elif scenario == "adapted AE":
+            print("\nRetraining the autoencoder on 2018 benign traffic...")
             ae18 = ZeroDayAI(feats, fusion=["autoencoder"], mode="max")
             cut = int(0.8 * len(X_train18))
             ae18.fit_unsupervised(X_train18[:cut], X_train18[cut:], epochs=5 if args.quick else 60)
@@ -219,19 +224,19 @@ def main():
         results.append(r)
     res = pd.concat(results, ignore_index=True)
 
-    # --- Affichage
+    # --- Output
     det, fpr = detection_table(res)
-    print("\n============ DÉTECTION SUR CSE-CIC-IDS2018 (modèle entraîné sur 2017) ============")
+    print("\n============ DETECTION ON CSE-CIC-IDS2018 (model trained on 2017) ============")
     print(det.to_string(float_format="{:.1%}".format))
-    print("\nFaux positifs sur le bénin 2018 :")
+    print("\nFalse positives on 2018 benign traffic:")
     print(fpr.to_string(float_format="{:.2%}".format))
     main_variant = list(VARIANTS)[-1]
     lab_tab = res[(res.level == "Label") & (res.variant == main_variant)].pivot_table(
         index=["attack"], columns="scenario", values="detection_rate").reindex(columns=list(SCENARIOS))
-    lab_tab.insert(0, "flux", res[res.level == "Label"].groupby("attack").n.first())
-    print(f"\n{main_variant}, par type d'attaque :")
-    print(lab_tab.sort_values("flux", ascending=False).to_string(
-        formatters={"flux": "{:,}".format, **{s: "{:.1%}".format for s in SCENARIOS}}))
+    lab_tab.insert(0, "flows", res[res.level == "Label"].groupby("attack").n.first())
+    print(f"\n{main_variant}, by attack type:")
+    print(lab_tab.sort_values("flows", ascending=False).to_string(
+        formatters={"flows": "{:,}".format, **{s: "{:.1%}".format for s in SCENARIOS}}))
 
     RESULTS.mkdir(exist_ok=True)
     out = RESULTS / f"cross_dataset{tag}"

@@ -1,4 +1,4 @@
-# Environnement
+# Environment
 .venv/
 __pycache__/
 *.pyc
@@ -9,10 +9,10 @@ build/
 dist/
 .DS_Store
 
-# Dataset brut (1,9 Go, à télécharger) et données dérivées
+# Raw dataset (1.9 GB, to download) and derived data
 /CSV/
 /data/
 
-# Sorties régénérables (`make all`) ; les figures clés sont copiées dans docs/figures/
+# Regenerable outputs (`make all`); the key figures are copied to docs/figures/
 /results/
 /models/

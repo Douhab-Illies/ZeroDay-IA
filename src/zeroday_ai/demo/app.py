@@ -1,6 +1,6 @@
-"""Démo web de ZeroDay-AI : on charge un fichier pcap, l'application affiche les attaques détectées.
+"""ZeroDay-AI web demo: load a pcap file, the application shows the detected attacks.
 
-Lancement : zeroday-ai demo   (ou make demo)
+Launch: zeroday-ai demo   (or make demo)
 """
 import copy
 import os
@@ -21,20 +21,20 @@ from zeroday_ai.pcap.flows import PcapError, compute_features, read_packets
 
 EXAMPLES = Path(os.environ.get("ZERODAY_DEMO_DIR", ROOT / "data" / "demo"))   # zeroday-ai demo --download-examples
 MIN_REFERENCE = 2000
-SENSITIVITY = {"Prudente": 0.001, "Normale": 0.01, "Large": 0.05}
+SENSITIVITY = {"Strict": 0.001, "Normal": 0.01, "Broad": 0.05}
 
 st.set_page_config(page_title="ZeroDay-AI", page_icon=":material/shield:", layout="wide",
-                   # menu sans les liens vers Streamlit (aide, signalement de bug)
+                   # menu without the links to Streamlit (help, bug report)
                    menu_items={"Get help": None, "Report a bug": None,
-                               "About": "**ZeroDay-AI** : détection d'attaques réseau, y compris jamais vues. "
-                                        "Démo d'analyse d'un fichier pcap."})
+                               "About": "**ZeroDay-AI**: network attack detection, including never-seen attacks. "
+                                        "Demo that analyzes a pcap file."})
 
 
 @st.cache_resource
 def load_model():
     path = MODELS / "ZeroDay-AI"
     if not (path / "config.json").exists():
-        ui.error("Modèle introuvable", "Entraîne d'abord le modèle avec make train, puis relance la démo.")
+        ui.error("Model not found", "Train the model first with make train, then restart the demo.")
         st.stop()
     return ZeroDayAI.load(path, device=torch.device("cpu"))
 
@@ -50,19 +50,18 @@ def extract(data: bytes, name: str):
 
 @st.cache_resource(show_spinner=False, max_entries=2, hash_funcs={pd.DataFrame: lambda _: None})
 def calibrated_model(ref_bytes: bytes, ref_flows: pd.DataFrame):
-    """Copie du modèle dont la calibration et le seuil sont refaits sur un trafic normal de référence."""
-    m = copy.copy(load_model())             # calibrate() remplace calib, val_ref et threshold
+    """Copy of the model whose calibration and threshold are redone on normal reference traffic."""
+    m = copy.copy(load_model())             # calibrate() replaces calib, val_ref and threshold
     m.calibrate(prepare(ref_flows.copy(), m.features, hour_fix=False))
     return m
 
 
 def fmt_value(v: float) -> str:
-    text = f"{v:,.0f}" if abs(v) >= 1e6 else f"{v:,.1f}"
-    return text.replace(",", "\u202f").replace(".", ",").removesuffix(",0")
+    return (f"{v:,.0f}" if abs(v) >= 1e6 else f"{v:,.1f}").removesuffix(".0")
 
 
 def fmt_int(n) -> str:
-    return f"{int(n):,}".replace(",", " ")
+    return f"{int(n):,}"
 
 
 def duration(td) -> str:
@@ -72,53 +71,52 @@ def duration(td) -> str:
 
 ui.inject_css()
 
-# ---------------------------------------------------------------- barre latérale
+# ---------------------------------------------------------------- sidebar
 ui.brand()
 st.sidebar.subheader("Capture")
-uploaded = st.sidebar.file_uploader("Fichier .pcap ou .pcapng", type=["pcap", "pcapng", "cap"])
+uploaded = st.sidebar.file_uploader(".pcap or .pcapng file", type=["pcap", "pcapng", "cap"])
 examples = sorted(EXAMPLES.glob("*.pcap")) if EXAMPLES.exists() else []
 example = None
 if examples and uploaded is None:
-    names = ["Aucun"] + [p.name for p in examples]
-    wanted = st.query_params.get("exemple")            # lien direct : ?exemple=ddos_hoic_2018-02-21.pcap
-    example = st.sidebar.selectbox("Ou un exemple", names, index=names.index(wanted) if wanted in names else 0)
-    example = None if example == "Aucun" else EXAMPLES / example
-st.sidebar.subheader("Sensibilité")
-sens = st.sidebar.segmented_control("Sensibilité", list(SENSITIVITY), default="Normale",
-                                    label_visibility="collapsed") or "Normale"
-st.sidebar.caption("Trafic normal signalé à tort : 0,1 %, 1 % ou 5 %.")
-adaptive = st.sidebar.toggle("Seuil adaptatif", help="Le seuil est recalculé chaque minute sur les 3 heures "
-                             "précédentes de la capture, pour suivre l'évolution du trafic normal. Utile "
-                             "pour les captures de plus d'une heure.")
-st.sidebar.subheader("Trafic de référence")
-reference = st.sidebar.file_uploader("Capture de trafic normal de ton réseau", type=["pcap", "pcapng", "cap"],
-                                     key="ref", help="Le seuil d'alerte est alors réglé sur ce trafic, "
-                                     "au lieu de celui du réseau d'entraînement. Quelques milliers de "
-                                     "connexions suffisent.")
+    names = ["None"] + [p.name for p in examples]
+    wanted = st.query_params.get("example")            # direct link: ?example=ddos_hoic_2018-02-21.pcap
+    example = st.sidebar.selectbox("Or an example", names, index=names.index(wanted) if wanted in names else 0)
+    example = None if example == "None" else EXAMPLES / example
+st.sidebar.subheader("Sensitivity")
+sens = st.sidebar.segmented_control("Sensitivity", list(SENSITIVITY), default="Normal",
+                                    label_visibility="collapsed") or "Normal"
+st.sidebar.caption("Normal traffic wrongly flagged: 0.1%, 1% or 5%.")
+adaptive = st.sidebar.toggle("Adaptive threshold", help="The threshold is recomputed every minute on the previous "
+                             "3 hours of the capture, to follow changes in normal traffic. Useful for captures "
+                             "longer than one hour.")
+st.sidebar.subheader("Reference traffic")
+reference = st.sidebar.file_uploader("Capture of normal traffic from your network", type=["pcap", "pcapng", "cap"],
+                                     key="ref", help="The alert threshold is then set on this traffic, instead "
+                                     "of the training network's. A few thousand connections are enough.")
 
-# ---------------------------------------------------------------- état vide
+# ---------------------------------------------------------------- empty state
 if uploaded is None and example is None:
-    st.title("Analyser une capture réseau")
-    st.html('<p class="zd-muted" style="max-width:640px">Charge une capture enregistrée avec Wireshark ou '
-            'tcpdump. L\'application retrouve les connexions anormales, les regroupe par attaquant et '
-            'explique chaque alerte.</p>')
+    st.title("Analyze a network capture")
+    st.html('<p class="zd-muted" style="max-width:640px">Load a capture recorded with Wireshark or '
+            'tcpdump. The application finds the anomalous connections, groups them by attacker and '
+            'explains each alert.</p>')
     ui.steps([
-        ("Reconstitution des connexions", "Durées, tailles, débits, et comportement de chaque machine "
-                                          "sur 1 minute, 5 minutes et 1 heure."),
-        ("Notation par ZeroDay-AI", "Deux autoencodeurs qui connaissent le trafic normal, et un "
-                                    "classifieur entraîné sur des attaques connues."),
-        ("Regroupement en incidents", "Une source qui vise une machine, avec un profil probable et les "
-                                      "caractéristiques qui ont déclenché l'alerte."),
+        ("Connection rebuilding", "Durations, sizes, throughputs, and the behavior of each host "
+                                  "over 1 minute, 5 minutes and 1 hour."),
+        ("Scoring by ZeroDay-AI", "Two autoencoders that know normal traffic, and a classifier "
+                                  "trained on known attacks."),
+        ("Grouping into incidents", "One source targeting one host, with a likely profile and the "
+                                    "characteristics that triggered the alert."),
     ])
     if examples:
-        st.subheader("Exemples")
+        st.subheader("Examples")
         for p in examples:
             if st.button(p.name, key=f"ex-{p.name}", icon=":material/description:"):
-                st.query_params["exemple"] = p.name
+                st.query_params["example"] = p.name
                 st.rerun()
     else:
-        ui.note("Pas encore d'exemple : <strong>make demo-data</strong> télécharge deux captures "
-                "d'attaques réelles (DDoS, force brute SSH).")
+        ui.note("No example yet: <strong>make demo-data</strong> downloads two captures of real "
+                "attacks (DDoS, SSH brute force).")
     st.stop()
 
 data = uploaded.getvalue() if uploaded is not None else example.read_bytes()
@@ -126,90 +124,90 @@ name = uploaded.name if uploaded is not None else example.name
 model = load_model()
 
 loading = st.empty()
-ui.skeleton(loading, f"Lecture de {name}…")
+ui.skeleton(loading, f"Reading {name}…")
 try:
     n_packets, flows = extract(data, name)
 except PcapError as e:
     loading.empty()
-    ui.error("Fichier illisible", f"{name} : {e}. Vérifie qu'il s'agit d'une capture .pcap ou .pcapng.")
+    ui.error("Unreadable file", f"{name}: {e}. Check that it is a .pcap or .pcapng capture.")
     st.stop()
 
 if reference is not None:
-    ui.skeleton(loading, "Réglage du seuil sur le trafic de référence…")
+    ui.skeleton(loading, "Setting the threshold on the reference traffic…")
     try:
         _, ref_flows = extract(reference.getvalue(), reference.name)
     except PcapError as e:
         loading.empty()
-        ui.error("Trafic de référence illisible", f"{reference.name} : {e}.")
+        ui.error("Unreadable reference traffic", f"{reference.name}: {e}.")
         st.stop()
     model = calibrated_model(reference.getvalue(), ref_flows)
 threshold = model.threshold_for(model.fusion, model.mode, SENSITIVITY[sens])
-ui.skeleton(loading, "Analyse des connexions…")
+ui.skeleton(loading, "Analyzing the connections…")
 res = analyze(model, flows, threshold, adaptive=adaptive, target_fpr=SENSITIVITY[sens])
 loading.empty()
 f, inc = res.flows, res.incidents
 
-# ---------------------------------------------------------------- vue d'ensemble
+# ---------------------------------------------------------------- overview
 st.html(f'<div class="zd-title" role="heading" aria-level="1">{ui.escape(name)}</div>')
-st.html(f'<div class="zd-meta">{f.time.min():%d/%m/%Y, %H:%M} – {f.time.max():%H:%M} UTC · '
-        f'{duration(f.time.max() - f.time.min())} · {fmt_int(f["Source IP"].nunique())} adresses sources</div>')
+st.html(f'<div class="zd-meta">{f.time.min():%Y-%m-%d, %H:%M} – {f.time.max():%H:%M} UTC · '
+        f'{duration(f.time.max() - f.time.min())} · {fmt_int(f["Source IP"].nunique())} source addresses</div>')
 n_alert = int(f.alert.sum())
 ui.stats([
-    ("Paquets", fmt_int(n_packets), None, False),
-    ("Connexions", fmt_int(len(f)), None, False),
-    ("En alerte", fmt_int(n_alert), f"{f.alert.mean():.1%}".replace(".", ",").replace("%", "\u202f%"), n_alert > 0),
+    ("Packets", fmt_int(n_packets), None, False),
+    ("Connections", fmt_int(len(f)), None, False),
+    ("In alert", fmt_int(n_alert), f"{f.alert.mean():.1%}", n_alert > 0),
     ("Incidents", fmt_int(len(inc)), None, len(inc) > 0),
 ])
 if res.adaptive:
     span = f.time.max() - f.time.min()
     if span < pd.Timedelta(minutes=31):
-        ui.note("Seuil adaptatif : la capture dure moins de 30 minutes, il faut au moins 30 minutes "
-                "d'historique pour le recalculer. Le seuil reste fixe.", kind="info")
+        ui.note("Adaptive threshold: the capture lasts less than 30 minutes, and at least 30 minutes of "
+                "history are needed to recompute it. The threshold stays fixed.", kind="info")
     else:
-        lo, hi = (f"{v:.2f}".replace(".", ",") for v in (f.seuil.min(), f.seuil.max()))
-        ui.note(f"Seuil adaptatif : recalculé chaque minute, entre <strong>{lo}</strong> et "
-                f"<strong>{hi}</strong> selon l'heure.", kind="check")
+        lo, hi = (f"{v:.2f}" for v in (f.threshold.min(), f.threshold.max()))
+        ui.note(f"Adaptive threshold: recomputed every minute, between <strong>{lo}</strong> and "
+                f"<strong>{hi}</strong> depending on the time.", kind="check")
 if reference is None:
-    ui.note("Seuil appris sur le réseau d'entraînement (CIC-IDS2017). Sur un autre réseau, une partie du "
-            "trafic normal peut être signalée : ajoute un <strong>trafic de référence</strong> dans la barre "
-            "latérale pour régler le seuil.")
+    ui.note("Threshold learned on the training network (CIC-IDS2017). On another network, part of the "
+            "normal traffic may be flagged: add a <strong>reference traffic</strong> in the sidebar to "
+            "set the threshold.")
 else:
-    ui.note(f"Seuil réglé sur <strong>{ui.escape(reference.name)}</strong> ({fmt_int(len(ref_flows))} "
-            "connexions).", kind="check")
+    ui.note(f"Threshold set on <strong>{ui.escape(reference.name)}</strong> ({fmt_int(len(ref_flows))} "
+            "connections).", kind="check")
     if len(ref_flows) < MIN_REFERENCE:
-        ui.note(f"Seulement {fmt_int(len(ref_flows))} connexions de référence : le seuil est peu précis. "
-                f"Au moins {fmt_int(MIN_REFERENCE)} sont conseillées.", kind="alert")
+        ui.note(f"Only {fmt_int(len(ref_flows))} reference connections: the threshold is imprecise. "
+                f"At least {fmt_int(MIN_REFERENCE)} are recommended.", kind="alert")
 
-st.subheader("Attaques détectées")
+st.subheader("Detected attacks")
 if inc.empty:
-    ui.empty("Aucune connexion au-dessus du seuil. Passe en sensibilité Large pour voir les cas limites.")
+    ui.empty("No connection above the threshold. Switch to the Broad sensitivity to see borderline cases.")
 else:
     rows = []
-    for p, g in inc.groupby("profil"):
+    for p, g in inc.groupby("profile"):
         targets = g.destination.value_counts()
         rows.append({
-            "profil": p, "incidents": fmt_int(len(g)), "connexions": fmt_int(g.flux.sum()), "n": g.flux.sum(),
-            "cibles": f"{targets.index[0]}" + (f" et {len(targets) - 1} autre(s)" if len(targets) > 1 else ""),
-            "periode": f"{g['début'].min():%H:%M:%S} – {g['fin'].max():%H:%M:%S}",
+            "profile": p, "incidents": fmt_int(len(g)), "connections": fmt_int(g.flows.sum()), "n": g.flows.sum(),
+            "targets": f"{targets.index[0]}" + (f" and {len(targets) - 1} other(s)" if len(targets) > 1 else ""),
+            "period": f"{g['start'].min():%H:%M:%S} – {g['end'].max():%H:%M:%S}",
         })
     ui.attack_list(sorted(rows, key=lambda r: -r["n"]))
 
-# ---------------------------------------------------------------- chronologie
-st.subheader("Chronologie")
+# ---------------------------------------------------------------- timeline
+st.subheader("Timeline")
 per_min = (f.assign(minute=f.time.dt.floor("min"))
-           .groupby("minute").agg(normal=("alert", lambda a: int((~a).sum())), alerte=("alert", "sum"))
-           .reset_index().melt("minute", var_name="type", value_name="connexions"))
-per_min["heure"] = per_min.minute.dt.strftime("%H:%M")
-ticks = [v for v in (0, 1, 10, 100, 1_000, 10_000, 100_000, 1_000_000) if v <= max(per_min.connexions.max(), 1) * 10]
+           .groupby("minute").agg(normal=("alert", lambda a: int((~a).sum())), alert=("alert", "sum"))
+           .reset_index().melt("minute", var_name="type", value_name="connections"))
+per_min["hour"] = per_min.minute.dt.strftime("%H:%M")
+ticks = [v for v in (0, 1, 10, 100, 1_000, 10_000, 100_000, 1_000_000) if v <= max(per_min.connections.max(), 1) * 10]
 chart = alt.Chart(per_min).mark_line(strokeWidth=1.5, interpolate="monotone").encode(
-    x=alt.X("heure:O", title=None, axis=alt.Axis(labelAngle=0, labelOverlap=True)),
-    # échelle logarithmique : quelques connexions normales restent visibles à côté de milliers d'alertes
-    y=alt.Y("connexions:Q", title="connexions par minute", scale=alt.Scale(type="symlog"),
-            axis=alt.Axis(values=ticks, labelExpr="replace(format(datum.value, ',d'), ',', '\u202f')")),
-    color=alt.Color("type:N", scale=alt.Scale(domain=["normal", "alerte"], range=["#A1A1AA", ui.ALERT]),
+    x=alt.X("hour:O", title=None, axis=alt.Axis(labelAngle=0, labelOverlap=True)),
+    # log scale: a few normal connections stay visible next to thousands of alerts
+    y=alt.Y("connections:Q", title="connections per minute", scale=alt.Scale(type="symlog"),
+            axis=alt.Axis(values=ticks, format=",d")),
+    color=alt.Color("type:N", scale=alt.Scale(domain=["normal", "alert"], range=["#A1A1AA", ui.ALERT]),
                     title=None),
-    tooltip=[alt.Tooltip("heure:O", title="minute (UTC)"), alt.Tooltip("type:N", title="type"),
-             alt.Tooltip("connexions:Q", format=",d")],
+    tooltip=[alt.Tooltip("hour:O", title="minute (UTC)"), alt.Tooltip("type:N", title="type"),
+             alt.Tooltip("connections:Q", format=",d")],
 ).properties(height=220)
 st.altair_chart(ui.chart_theme(chart), width="stretch")
 
@@ -219,37 +217,37 @@ if inc.empty:
 # ---------------------------------------------------------------- incidents
 st.subheader("Incidents")
 show = inc.assign(
-    période=inc["début"].dt.strftime("%H:%M:%S") + " – " + inc["fin"].dt.strftime("%H:%M:%S"),
-    trajet=inc.source + " → " + inc.destination + ":" + inc.port.astype(str),
-)[["incident", "profil", "trajet", "flux", "part_alerte", "période", "raison"]]
+    period=inc["start"].dt.strftime("%H:%M:%S") + " – " + inc["end"].dt.strftime("%H:%M:%S"),
+    path=inc.source + " → " + inc.destination + ":" + inc.port.astype(str),
+)[["incident", "profile", "path", "flows", "alert_share", "period", "reason"]]
 st.dataframe(show, hide_index=True, width="stretch", height=min(38 + 35 * len(show), 360), column_config={
-    "incident": st.column_config.NumberColumn("N°", width="small"),
-    "profil": "Profil", "trajet": "Source → cible", "période": "Période (UTC)", "raison": "Raison",
-    "flux": st.column_config.NumberColumn("En alerte"),
-    "part_alerte": st.column_config.ProgressColumn("Part de la paire", format="percent",
+    "incident": st.column_config.NumberColumn("No.", width="small"),
+    "profile": "Profile", "path": "Source → target", "period": "Period (UTC)", "reason": "Reason",
+    "flows": st.column_config.NumberColumn("In alert"),
+    "alert_share": st.column_config.ProgressColumn("Share of the pair", format="percent",
                                                    min_value=0, max_value=1),
 })
 
-st.subheader("Détail d'un incident")
-labels = [f"N° {r.incident} · {r.profil} · {r.source} → {r.destination}" for r in inc.itertuples()]
+st.subheader("Incident details")
+labels = [f"No. {r.incident} · {r.profile} · {r.source} → {r.destination}" for r in inc.itertuples()]
 pick = st.selectbox("Incident", range(len(inc)), format_func=lambda i: labels[i], label_visibility="collapsed")
 r = inc.iloc[pick]
 sel = (f.alert & (f["Source IP"] == r.source) & (f["Destination IP"] == r.destination)).to_numpy()
-st.html(f'<p class="zd-muted"><span style="color:var(--ink);font-weight:500">{ui.escape(r.profil)}</span> : '
-        f'{ui.escape(r.raison)}.</p>')
+st.html(f'<p class="zd-muted"><span style="color:var(--ink);font-weight:500">{ui.escape(r.profile)}</span>: '
+        f'{ui.escape(r.reason)}.</p>')
 ex = explain(model, res.features[sel])
-for col in ("valeur", "habituel"):
-    ex[col] = [f"{v * 100:.0f}\u202f% des connexions" if flag else fmt_value(v)
+for col in ("value", "usual"):
+    ex[col] = [f"{v * 100:.0f}% of connections" if flag else fmt_value(v)
                for v, flag in zip(ex[col], ex.flag, strict=True)]
 st.dataframe(ex.drop(columns="flag"), hide_index=True, width="stretch", column_config={
-    "feature": "Caractéristique", "valeur": "Dans l'incident (médiane)", "habituel": "Trafic normal",
-    "écart": st.column_config.NumberColumn("Écart (σ)", format="%+.1f")})
-names = {"autoencoder": "autoencodeur", "behavior": "comportement", "gbm": "classifieur", "deepsad": "Deep SAD"}
+    "feature": "Characteristic", "value": "In the incident (median)", "usual": "Normal traffic",
+    "deviation": st.column_config.NumberColumn("Deviation (σ)", format="%+.1f")})
+names = {"autoencoder": "autoencoder", "behavior": "behavior", "gbm": "classifier", "deepsad": "Deep SAD"}
 comp = f.loc[sel, [f"score_{c}" for c in model.fusion]].median()
-st.caption("Surprise médiane par composant : "
-           + ", ".join(f"{names.get(k.removeprefix('score_'), k)} {v:.1f}".replace(".", ",") for k, v in comp.items())
-           + (". Seuil sur la somme (médiane pendant l'incident) : " if res.adaptive else ". Seuil sur la somme : ")
-           + f"{f.loc[sel, 'seuil'].median():.2f}".replace(".", ",") + ".")
+st.caption("Median surprise per component: "
+           + ", ".join(f"{names.get(k.removeprefix('score_'), k)} {v:.1f}" for k, v in comp.items())
+           + (". Threshold on the sum (median during the incident): " if res.adaptive else ". Threshold on the sum: ")
+           + f"{f.loc[sel, 'threshold'].median():.2f}.")
 
-st.download_button("Exporter les connexions notées (CSV)", f.drop(columns=["time"]).to_csv(index=False).encode(),
+st.download_button("Export the scored connections (CSV)", f.drop(columns=["time"]).to_csv(index=False).encode(),
                    file_name=f"{Path(name).stem}_zeroday.csv", icon=":material/download:")

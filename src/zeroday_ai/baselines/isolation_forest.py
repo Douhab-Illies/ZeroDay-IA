@@ -1,6 +1,6 @@
-"""Baseline 1 : Isolation Forest entraîné sur le trafic bénin seul (features par flux, sans contexte).
+"""Baseline 1: Isolation Forest trained on benign traffic only (per-flow features, no context).
 
-Usage : zeroday-ai baseline-iforest
+Usage: zeroday-ai baseline-iforest
 """
 import argparse
 
@@ -12,8 +12,8 @@ from zeroday_ai.evaluate import evaluate_scores
 
 
 def main():
-    p = argparse.ArgumentParser(description="Baseline Isolation Forest (bénin seul, features par flux).")
-    p.add_argument("--max-train", type=int, default=256_000, help="flux bénins utilisés pour l'entraînement")
+    p = argparse.ArgumentParser(description="Isolation Forest baseline (benign only, per-flow features).")
+    p.add_argument("--max-train", type=int, default=256_000, help="benign flows used for training")
     p.add_argument("--target-fpr", type=float, default=0.01)
     args = p.parse_args()
     max_train = args.max_train
@@ -24,10 +24,10 @@ def main():
 
     rng = np.random.default_rng(SEED)
     sub = X_tr[rng.choice(len(X_tr), min(max_train, len(X_tr)), replace=False)]
-    print(f"Isolation Forest sur {len(sub):,} flux bénins...")
+    print(f"Isolation Forest on {len(sub):,} benign flows...")
     model = IsolationForest(n_estimators=300, max_samples=512, n_jobs=-1, random_state=SEED).fit(sub)
 
-    # score_samples : élevé = normal -> on inverse
+    # score_samples: high = normal -> inverted
     evaluate_scores("isolation_forest", -model.score_samples(X_va), -model.score_samples(X_te), meta,
                     target_fpr=args.target_fpr)
 

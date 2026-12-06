@@ -1,4 +1,4 @@
-"""Données pour ZeroDay-AI : features (port catégorisé), splits et échantillonnage équilibré."""
+"""Data for ZeroDay-AI: features (port categories), splits and balanced sampling."""
 import numpy as np
 import pandas as pd
 
@@ -6,7 +6,7 @@ from zeroday_ai.common import META_COLS, SEED, load_processed
 
 FAMILIES = ["DoS", "DDoS", "PortScan", "Bot", "BruteForce", "WebAttack", "Infiltration", "Heartbleed"]
 
-# Le numéro de port n'est pas une quantité : 443 n'est pas « plus » que 80.
+# A port number is not a quantity: 443 is not "more" than 80.
 PORT_GROUPS = {
     "port_ftp": [20, 21],
     "port_ssh": [22],
@@ -32,18 +32,18 @@ def add_port_features(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def variant_tag(context=True, ports=True) -> str:
-    """Suffixe des fichiers de résultats : '' pour la config complète, '_noctx', '_noports'..."""
+    """Suffix of result files: '' for the full configuration, '_noctx', '_noports'..."""
     return ("" if context else "_noctx") + ("" if ports else "_noports")
 
 
 def load_dataset(context=True, ports=True):
-    """Renvoie (df, features).
+    """Returns (df, features).
 
-    Toujours chargé depuis le dataset avec contexte (mêmes flux pour toutes les variantes) ;
-    context=False retire les features ctx_*, ports=False retire les catégories de port.
+    Always loaded from the context dataset (same flows for every variant);
+    context=False drops the ctx_* features, ports=False drops the port categories.
 
-    Le bénin garde son split 60/20/20. Les attaques reçoivent aussi un split 60/20/20 :
-    seul leur « train » peut servir d'exemples d'attaques connues.
+    Benign traffic keeps its 60/20/20 split. Attacks get a 60/20/20 split too:
+    only their "train" part may serve as examples of known attacks.
     """
     df = add_port_features(load_processed(context=True))
     attack = (df.Label != "BENIGN").to_numpy()
@@ -56,9 +56,9 @@ def load_dataset(context=True, ports=True):
 
 
 def resplit(df: pd.DataFrame, seed: int) -> pd.DataFrame:
-    """Nouveau tirage 60/20/20 du bénin et des attaques, pour mesurer la variabilité due au découpage.
+    """New 60/20/20 draw of benign traffic and attacks, to measure the variability due to the split.
 
-    Avec seed=SEED, redonne exactement le découpage de preprocess et de load_dataset.
+    With seed=SEED, gives back exactly the split of preprocess and load_dataset.
     """
     df = df.copy()
     benign = (df.Label == "BENIGN").to_numpy()
@@ -71,7 +71,7 @@ def resplit(df: pd.DataFrame, seed: int) -> pd.DataFrame:
 
 
 def balanced_attack_index(labels: np.ndarray, cap: int, seed=SEED) -> np.ndarray:
-    """Au plus `cap` exemples par type d'attaque, pour que DoS Hulk n'écrase pas les attaques rares."""
+    """At most `cap` examples per attack type, so that DoS Hulk does not drown out rare attacks."""
     rng = np.random.default_rng(seed)
     out = []
     for lab in np.unique(labels):

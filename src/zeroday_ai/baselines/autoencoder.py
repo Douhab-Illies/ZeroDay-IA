@@ -1,8 +1,8 @@
-"""Baseline 2 : autoencodeur entraîné sur le trafic bénin seul (features par flux, sans contexte).
+"""Baseline 2: autoencoder trained on benign traffic only (per-flow features, no context).
 
-Toutes les attaques sont absentes de l'entraînement : chacune est évaluée comme un zero-day.
+No attack is seen in training: each one is evaluated as a zero-day.
 
-Usage : zeroday-ai baseline-ae [--epochs 30] [--batch-size 1024] [--lr 1e-3] [--target-fpr 0.01]
+Usage: zeroday-ai baseline-ae [--epochs 30] [--batch-size 1024] [--lr 1e-3] [--target-fpr 0.01]
 """
 import argparse
 import time
@@ -26,7 +26,7 @@ def main():
 
     torch.manual_seed(SEED)
     device = pick_device()
-    print(f"Device : {device}")
+    print(f"Device: {device}")
 
     X_tr, X_va, X_te, meta = get_splits(load_processed())
     tf = make_transformer().fit(X_tr)
@@ -35,7 +35,7 @@ def main():
         return torch.from_numpy(tf.transform(a)).to(device)
 
     X_tr, X_va, X_te = to_t(X_tr), to_t(X_va), to_t(X_te)
-    print(f"train {len(X_tr):,} | val {len(X_va):,} (bénin) | test {len(X_te):,}")
+    print(f"train {len(X_tr):,} | val {len(X_va):,} (benign) | test {len(X_te):,}")
 
     model = AutoEncoder(X_tr.shape[1]).to(device)
     opt = torch.optim.Adam(model.parameters(), lr=args.lr)
@@ -48,7 +48,7 @@ def main():
         perm = torch.randperm(len(X_tr), device=device)
         total = 0.0
         for idx in perm.split(args.batch_size):
-            if len(idx) < 2:  # BatchNorm plante sur un batch d'un seul élément
+            if len(idx) < 2:  # BatchNorm fails on a batch of one element
                 continue
             b = X_tr[idx]
             loss = ((model(b) - b) ** 2).mean()

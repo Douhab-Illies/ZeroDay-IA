@@ -1,4 +1,4 @@
-"""Test sur CTU-13 : étiquetage des connexions, classement des machines, découpage d'un pcapng."""
+"""Test on CTU-13: connection labeling, host ranking, cutting a pcapng."""
 import dpkt
 import numpy as np
 import pandas as pd
@@ -12,9 +12,9 @@ def test_label_flows():
     flows = pd.DataFrame({"Source IP": ["147.32.84.165", "8.8.8.8", "147.32.84.170", "147.32.1.1"],
                           "Destination IP": ["1.2.3.4", "147.32.84.165", "147.32.84.165", "147.32.80.9"]})
     lab = label_flows(flows, ["147.32.84.165"], ["147.32.84.170", "147.32.80.9"])
-    assert list(lab) == ["botnet", "botnet", "botnet", "normal"]     # le botnet l'emporte sur « normal »
+    assert list(lab) == ["botnet", "botnet", "botnet", "normal"]     # botnet wins over "normal"
     assert label_flows(flows.iloc[[1]].assign(**{"Source IP": "9.9.9.9", "Destination IP": "7.7.7.7"}),
-                       ["147.32.84.165"], [])[0] == "fond"
+                       ["147.32.84.165"], [])[0] == "background"
 
 
 def test_host_ranking():
@@ -22,7 +22,7 @@ def test_host_ranking():
     src = np.array(["147.32.0.1"] * n + ["147.32.0.2"] * n + ["147.32.0.3"] * 10 + ["8.8.8.8"] * n)
     alert = np.r_[np.full(n, 0.3) > np.linspace(0, 1, n), np.zeros(n, bool), np.ones(10, bool), np.ones(n, bool)]
     r = host_ranking(alert, src, ["147.32.0.2"])
-    assert r["n_hosts"] == 2                 # 147.32.0.3 a trop peu de connexions, 8.8.8.8 n'est pas local
+    assert r["n_hosts"] == 2                 # 147.32.0.3 has too few connections, 8.8.8.8 is not local
     assert r["rank"] == 2 and r["top"][0][0] == "147.32.0.1"
     assert host_ranking(alert, src, ["147.32.9.9"])["rank"] is None
 
@@ -43,7 +43,7 @@ def test_trim_reads_pcapng(tmp_path):
 def test_host_ranking_several_infected():
     n = MIN_HOST_FLOWS
     hosts = ["147.32.0.1", "147.32.0.2", "147.32.0.3", "147.32.0.4"]
-    rates = [0.5, 0.1, 0.4, 0.0]                       # .1 et .3 infectées, aux deux premiers rangs
+    rates = [0.5, 0.1, 0.4, 0.0]                       # .1 and .3 infected, in the first two ranks
     src = np.repeat(hosts, n)
     alert = np.concatenate([np.arange(n) < r * n for r in rates])
     r = host_ranking(alert, src, ["147.32.0.1", "147.32.0.3"])
@@ -65,6 +65,6 @@ def test_trim_stops_on_cut_capture(tmp_path):
         w = dpkt.pcapng.Writer(f)
         for i in range(10):
             w.writepkt(tcp("10.0.0.1", "10.0.0.2", 1000, 80, 0x02), ts=T0 + i)
-    src.write_bytes(src.read_bytes()[:-30])           # dernier paquet coupé
+    src.write_bytes(src.read_bytes()[:-30])           # last packet cut
     with open(src, "rb") as s, open(tmp_path / "out.pcap", "wb") as d:
         assert trim_pcap(s, d, T0, T0 + 100) == 9

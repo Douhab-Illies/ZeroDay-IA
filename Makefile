@@ -1,26 +1,26 @@
-# Pipeline complet de ZeroDay-AI. `make help` pour la liste des commandes.
+# Full ZeroDay-AI pipeline. `make help` for the list of commands.
 PY := .venv/bin/python
 ZD := .venv/bin/zeroday-ai
 
 .PHONY: help setup test lint data data2018 baselines lofo robust train cross ctu13 figures all clean demo demo-data
 
 help:
-	@echo "make setup      crée l'environnement virtuel et installe le projet (+ outils de dev)"
-	@echo "make test       lance les tests (pytest)"
-	@echo "make lint       vérifie le style du code (ruff)"
-	@echo "make data       nettoie les CSV (version par flux + version avec contexte)"
-	@echo "make baselines  Isolation Forest et autoencodeur (références)"
-	@echo "make lofo       évaluation zero-day des 4 variantes de ZeroDay-AI (~20 min)"
-	@echo "make train      entraîne le modèle final -> models/ZeroDay-AI/"
-	@echo "make data2018   nettoie CSE-CIC-IDS2018 (par attaque, et journée du 20/02 avec IP)"
-	@echo "make cross      test inter-réseaux : entraîné sur 2017, testé sur 2018 (~1 h 30)"
-	@echo "make figures    copie les figures clés dans docs/figures/"
-	@echo "make robust     variabilité sur 5 graines et découpage par jour (~1 h)"
-	@echo "make ctu13      test sur les botnets de CTU-13 (captures .bz2 à placer dans CSV/ ; ~40 min)"
-	@echo "make demo-data  télécharge les captures d'exemple de la démo (extraits de CSE-CIC-IDS2018)"
-	@echo "make demo       lance la démo web (analyse d'un fichier pcap) sur http://localhost:8501"
-	@echo "make all        tout le pipeline (2017, puis test sur 2018)"
-	@echo "make clean      supprime results/"
+	@echo "make setup      creates the virtual environment and installs the project (+ dev tools)"
+	@echo "make test       runs the tests (pytest)"
+	@echo "make lint       checks the code style (ruff)"
+	@echo "make data       cleans the CSVs (per-flow version + version with context)"
+	@echo "make baselines  Isolation Forest and autoencoder (baselines)"
+	@echo "make lofo       zero-day evaluation of the 4 ZeroDay-AI variants (~20 min)"
+	@echo "make train      trains the final model -> models/ZeroDay-AI/"
+	@echo "make data2018   cleans CSE-CIC-IDS2018 (by attack, and the day of 20/02 with IPs)"
+	@echo "make cross      cross-network test: trained on 2017, tested on 2018 (~1 h 30)"
+	@echo "make figures    copies the key figures to docs/figures/"
+	@echo "make robust     variability over 5 seeds and split by day (~1 h)"
+	@echo "make ctu13      test on the CTU-13 botnets (.bz2 captures to put in CSV/; ~40 min)"
+	@echo "make demo-data  downloads the demo's example captures (excerpts of CSE-CIC-IDS2018)"
+	@echo "make demo       starts the web demo (analysis of a pcap file) on http://localhost:8501"
+	@echo "make all        the whole pipeline (2017, then test on 2018)"
+	@echo "make clean      deletes results/"
 
 setup:
 	python3 -m venv .venv
@@ -68,14 +68,14 @@ figures:
 	cp results/zeroday_ai_lofo_noports.png docs/figures/zeroday_ai_lofo.png
 	cp results/zeroday_ai_noports_confusion.png docs/figures/zeroday_ai_confusion.png
 	cp results/zeroday_ai_noports_roc.png docs/figures/zeroday_ai_roc.png
-	cp results/zeroday_ai_lofo_noctx_noports.png docs/figures/variante_sans_contexte_sans_ports.png
-	cp results/zeroday_ai_lofo_noctx.png docs/figures/variante_sans_contexte.png
-	cp results/zeroday_ai_lofo.png docs/figures/variante_contexte_et_ports.png
+	cp results/zeroday_ai_lofo_noctx_noports.png docs/figures/variant_no_context_no_ports.png
+	cp results/zeroday_ai_lofo_noctx.png docs/figures/variant_no_context.png
+	cp results/zeroday_ai_lofo.png docs/figures/variant_context_and_ports.png
 	cp results/autoencoder_confusion.png docs/figures/baseline_autoencoder_confusion.png
 	cp results/isolation_forest_confusion.png docs/figures/baseline_isolation_forest_confusion.png
-	cp results/cross_dataset_noctx_noports.png docs/figures/cross_dataset_sans_ports.png
-	cp results/cross_dataset_noctx.png docs/figures/cross_dataset_avec_ports.png
-	cp results/cross_dataset_20fev_noports_sans-DDoS.png docs/figures/cross_dataset_20fev_contexte_zeroday.png
+	cp results/cross_dataset_noctx_noports.png docs/figures/cross_dataset_no_ports.png
+	cp results/cross_dataset_noctx.png docs/figures/cross_dataset_with_ports.png
+	cp results/cross_dataset_feb20_noports_no-DDoS.png docs/figures/cross_dataset_feb20_context_zeroday.png
 
 all: data baselines lofo train data2018 cross figures
 
@@ -93,7 +93,7 @@ robust:
 	$(ZD) days
 
 ctu13:
-	test -d models/ZeroDay-AI-sans-Bot || $(ZD) train --no-ports --exclude Bot --out models/ZeroDay-AI-sans-Bot
-	$(ZD) ctu13 --scenario all --models ZeroDay-AI-sans-Bot
-	$(ZD) ctu13 --scenario 13 --models ZeroDay-AI ZeroDay-AI-sans-Bot
-	$(ZD) ctu13 --scenario 13 --models ZeroDay-AI-sans-Bot --contaminated
+	test -d models/ZeroDay-AI-no-Bot || $(ZD) train --no-ports --exclude Bot --out models/ZeroDay-AI-no-Bot
+	$(ZD) ctu13 --scenario all --models ZeroDay-AI-no-Bot
+	$(ZD) ctu13 --scenario 13 --models ZeroDay-AI ZeroDay-AI-no-Bot
+	$(ZD) ctu13 --scenario 13 --models ZeroDay-AI-no-Bot --contaminated

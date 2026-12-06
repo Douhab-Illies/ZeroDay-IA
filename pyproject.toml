@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "zeroday-ai"
 dynamic = ["version"]
-description = "Détection d'attaques réseau zero-day (autoencodeur + gradient boosting + features de contexte), avec démo web sur fichiers pcap"
+description = "Zero-day network attack detection (autoencoder + gradient boosting + context features), with a web demo on pcap files"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -54,4 +54,4 @@ target-version = "py310"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP"]
-ignore = ["E402"]  # matplotlib.use("Agg") doit précéder l'import de pyplot
+ignore = ["E402"]  # matplotlib.use("Agg") must come before the pyplot import

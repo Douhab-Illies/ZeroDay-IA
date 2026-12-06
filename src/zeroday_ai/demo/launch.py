@@ -1,9 +1,9 @@
-"""zeroday-ai demo : lance l'application web (Streamlit) dans le navigateur."""
+"""zeroday-ai demo: launches the web app (Streamlit) in the browser."""
 import argparse
 import sys
 from pathlib import Path
 
-# Thème clair et sobre : une seule couleur d'accent (#0F172A), filets de 1 px
+# Light, plain theme: a single accent color (#0F172A), 1 px rules
 THEME = ["--theme.base", "light", "--theme.primaryColor", "#0F172A", "--theme.backgroundColor", "#FAFAFA",
          "--theme.secondaryBackgroundColor", "#F4F4F5", "--theme.textColor", "#18181B",
          "--theme.borderColor", "#E4E4E7", "--theme.dataframeBorderColor", "#E4E4E7",
@@ -15,12 +15,12 @@ THEME = ["--theme.base", "light", "--theme.primaryColor", "#0F172A", "--theme.ba
 
 
 def main():
-    p = argparse.ArgumentParser(description="Lance la démo web : analyse d'un fichier pcap.")
+    p = argparse.ArgumentParser(description="Launches the web demo: analysis of a pcap file.")
     p.add_argument("--port", type=int, default=8501)
-    p.add_argument("--max-upload-mb", type=int, default=2048, help="taille maximale d'un fichier chargé")
-    p.add_argument("--headless", action="store_true", help="n'ouvre pas le navigateur (serveur seul)")
+    p.add_argument("--max-upload-mb", type=int, default=2048, help="maximum size of an uploaded file")
+    p.add_argument("--headless", action="store_true", help="does not open the browser (server only)")
     p.add_argument("--download-examples", action="store_true",
-                   help="télécharge les captures d'exemple (extraits de CSE-CIC-IDS2018) dans data/demo/, puis quitte")
+                   help="downloads the example captures (excerpts of CSE-CIC-IDS2018) to data/demo/, then exits")
     args = p.parse_args()
     if args.download_examples:
         from zeroday_ai.common import ROOT
@@ -31,12 +31,12 @@ def main():
     try:
         from streamlit.web import cli as stcli
     except ImportError:
-        raise SystemExit("La démo a besoin de dépendances en plus : pip install -e \".[demo]\"") from None
+        raise SystemExit("The demo needs extra dependencies: pip install -e \".[demo]\"") from None
     app = Path(__file__).with_name("app.py")
     sys.argv = ["streamlit", "run", str(app), "--server.port", str(args.port),
                 "--server.maxUploadSize", str(args.max_upload_mb),
                 "--browser.gatherUsageStats", "false", "--server.showEmailPrompt", "false",
-                # interface épurée : ni bouton « Deploy », ni options de développement, ni liens externes
+                # clean interface: no "Deploy" button, no developer options, no external links
                 "--client.toolbarMode", "viewer", "--client.showErrorLinks", "false",
                 *THEME]
     if args.headless:

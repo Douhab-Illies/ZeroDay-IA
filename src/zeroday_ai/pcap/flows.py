@@ -1,26 +1,26 @@
-"""Extraction des flux d'un fichier pcap, avec les mêmes features que CICFlowMeter-V3.
+"""Extraction of the flows of a pcap file, with the same features as CICFlowMeter-V3.
 
-Le modèle a été entraîné sur des flux calculés par CICFlowMeter-V3 (l'outil du CIC, en Java). Ce
-module reproduit ses définitions, y compris ses particularités, pour que les flux d'un pcap
-ressemblent à ceux de l'entraînement :
+The model was trained on flows computed by CICFlowMeter-V3 (the CIC's tool, in Java). This module
+reproduces its definitions, quirks included, so that the flows of a pcap look like the training
+flows:
 
-- un flux est bidirectionnel ; le sens « aller » (fwd) est celui du premier paquet ;
-- un flux se termine au premier paquet FIN (inclus), ou 120 s après son premier paquet ;
-- les flux d'un seul paquet ne sont pas exportés ;
-- les tailles de paquet sont celles de la charge utile (sans en-têtes) ;
-- les statistiques de taille sur l'ensemble du flux comptent deux fois le premier paquet ;
-- les « compteurs » de flags ne regardent que le premier paquet du flux (0 ou 1), et sont écrits
-  dans le désordre : CICFlowMeter les range dans une HashMap Java et les exporte dans l'ordre de
-  parcours de cette table (FLAG_COLUMNS) ; « Fwd PSH Flags » et « Fwd URG Flags » recopient les
-  colonnes « SYN Flag Count » et « CWE Flag Count » ;
-- « Init_Win_bytes_backward » est la fenêtre TCP du dernier paquet retour, pas du premier ;
-- périodes d'activité et d'inactivité : seuil de 5 s ;
-- dans CIC-IDS2017 (et pas dans 2018), la longueur d'en-tête d'un paquet UDP est celle du dernier
-  paquet TCP lu, et non 8 octets. udp_header="cic2017" reproduit ce comportement, pour coller aux
-  données d'entraînement.
+- a flow is bidirectional; the "forward" (fwd) direction is that of the first packet;
+- a flow ends at the first FIN packet (included), or 120 s after its first packet;
+- single-packet flows are not exported;
+- packet sizes are payload sizes (without headers);
+- size statistics over the whole flow count the first packet twice;
+- the flag "counters" only look at the first packet of the flow (0 or 1), and are written out of
+  order: CICFlowMeter stores them in a Java HashMap and exports them in the iteration order of
+  that table (FLAG_COLUMNS); "Fwd PSH Flags" and "Fwd URG Flags" copy the "SYN Flag Count" and
+  "CWE Flag Count" columns;
+- "Init_Win_bytes_backward" is the TCP window of the last backward packet, not the first;
+- active and idle periods: 5 s threshold;
+- in CIC-IDS2017 (and not in 2018), the header length of a UDP packet is that of the last TCP
+  packet read, not 8 bytes. udp_header="cic2017" reproduces this behavior, to match the
+  training data.
 
-Ces règles ont été vérifiées en comparant les flux extraits des captures brutes de CSE-CIC-IDS2018
-avec les flux officiels du dataset (voir docs/demo.md).
+These rules were checked by comparing the flows extracted from the raw CSE-CIC-IDS2018 captures
+with the official flows of the dataset (see docs/demo.md).
 """
 import socket
 from pathlib import Path
@@ -29,11 +29,11 @@ import dpkt
 import numpy as np
 import pandas as pd
 
-FLOW_TIMEOUT = 120_000_000   # µs, depuis le premier paquet du flux
-ACTIVITY_TIMEOUT = 5_000_000  # µs, au-delà : période d'inactivité
+FLOW_TIMEOUT = 120_000_000   # µs, from the first packet of the flow
+ACTIVITY_TIMEOUT = 5_000_000  # µs, above this: idle period
 TCP, UDP = 6, 17
 FIN, SYN, RST, PSH, ACK, URG, ECE, CWR = 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80
-# Colonne CICFlowMeter -> flag réellement mesuré (ordre de parcours d'une HashMap Java de 16 cases)
+# CICFlowMeter column -> flag actually measured (iteration order of a 16-bucket Java HashMap)
 FLAG_COLUMNS = {"FIN Flag Count": RST, "SYN Flag Count": PSH, "RST Flag Count": ECE, "PSH Flag Count": SYN,
                 "ACK Flag Count": ACK, "URG Flag Count": FIN, "CWE Flag Count": URG, "ECE Flag Count": CWR}
 
@@ -43,7 +43,7 @@ class PcapError(ValueError):
 
 
 def _safe_iter(reader):
-    """Paquets du fichier ; s'arrête proprement sur une capture tronquée (enregistrement interrompu)."""
+    """Packets of the file; stops cleanly on a truncated capture (interrupted recording)."""
     it = iter(reader)
     while True:
         try:
@@ -55,13 +55,13 @@ def _safe_iter(reader):
 
 
 def read_packets(path) -> pd.DataFrame:
-    """Un paquet IPv4/IPv6 TCP ou UDP par ligne. Les autres paquets sont ignorés."""
+    """One IPv4/IPv6 TCP or UDP packet per row. Other packets are ignored."""
     path = Path(path)
     with open(path, "rb") as f:
         try:
             reader = dpkt.pcap.UniversalReader(f)
         except (ValueError, dpkt.dpkt.NeedData) as e:
-            raise PcapError(f"{path.name} n'est pas un fichier pcap ou pcapng lisible ({e})") from e
+            raise PcapError(f"{path.name} is not a readable pcap or pcapng file ({e})") from e
         link = reader.datalink()
         rows = []
         ip_cache = {}
@@ -84,7 +84,7 @@ def read_packets(path) -> pd.DataFrame:
                 elif link == dpkt.pcap.DLT_NULL:
                     ip = dpkt.loopback.Loopback(buf).data
                 else:
-                    raise PcapError(f"type de lien non pris en charge : {link}")
+                    raise PcapError(f"unsupported link type: {link}")
             except (dpkt.dpkt.UnpackError, IndexError):
                 continue
             if not isinstance(ip, dpkt.ip.IP | dpkt.ip6.IP6):
@@ -99,7 +99,7 @@ def read_packets(path) -> pd.DataFrame:
                 hdr2017 = last_tcp_hdr
             else:
                 continue
-            if isinstance(ip, dpkt.ip.IP):   # longueur annoncée : ignore le bourrage Ethernet
+            if isinstance(ip, dpkt.ip.IP):   # announced length: ignores Ethernet padding
                 payload = max(ip.len - ip.hl * 4 - hdr, 0)
             else:
                 payload = max(ip.plen - hdr, 0)
@@ -112,10 +112,10 @@ def read_packets(path) -> pd.DataFrame:
 
 
 def assign_flows(p: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
-    """Numéro de flux et sens (True = aller) de chaque paquet, selon les règles de CICFlowMeter."""
+    """Flow number and direction (True = forward) of each packet, following the CICFlowMeter rules."""
     flow_id = np.empty(len(p), dtype=np.int64)
     fwd = np.empty(len(p), dtype=bool)
-    active = {}   # clé non orientée -> (numéro, début, extrémité aller)
+    active = {}   # undirected key -> (number, start, forward endpoint)
     n = 0
     cols = zip(p.src.to_numpy(), p.sport.to_numpy(), p.dst.to_numpy(), p.dport.to_numpy(),
                p.proto.to_numpy(), p.t.to_numpy(), p.tcp_flags.to_numpy(), strict=True)
@@ -133,7 +133,7 @@ def assign_flows(p: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
 
 
 def _stats(values: pd.Series, groups, prefix: str, index) -> pd.DataFrame:
-    """max, min, mean, std (échantillon, 0 si moins de 2 valeurs) par groupe ; 0 si le groupe est vide."""
+    """max, min, mean, std (sample, 0 if fewer than 2 values) per group; 0 if the group is empty."""
     g = values.groupby(groups)
     out = pd.DataFrame({f"{prefix} Max": g.max(), f"{prefix} Min": g.min(), f"{prefix} Mean": g.mean(),
                         f"{prefix} Std": g.std(ddof=1)})
@@ -141,10 +141,10 @@ def _stats(values: pd.Series, groups, prefix: str, index) -> pd.DataFrame:
 
 
 def _active_idle(p: pd.DataFrame) -> pd.DataFrame:
-    """Périodes d'activité et d'inactivité (seuil 5 s), comme CICFlowMeter-V3.
+    """Active and idle periods (5 s threshold), like CICFlowMeter-V3.
 
-    Une inactivité est un écart de plus de 5 s entre deux paquets du flux. La période d'activité
-    qui la précède n'est retenue que si elle dure plus de 0 µs ; la dernière n'est pas comptée.
+    An idle period is a gap of more than 5 s between two packets of the flow. The active period
+    before it is kept only if it lasts more than 0 µs; the last one is not counted.
     """
     gap = p.groupby("flow").t.diff()
     idle_rows = np.flatnonzero((gap > ACTIVITY_TIMEOUT).to_numpy())
@@ -155,7 +155,7 @@ def _active_idle(p: pd.DataFrame) -> pd.DataFrame:
     first_row = p.groupby("flow").cumcount().to_numpy() == 0
     seg_start = np.where(first_row, np.arange(len(p)), 0)
     seg_start[idle_rows] = idle_rows
-    seg_start = np.maximum.accumulate(seg_start)      # début de la période d'activité en cours
+    seg_start = np.maximum.accumulate(seg_start)      # start of the current active period
     act, idl = {}, {}
     for r in idle_rows:
         f = flows[r]
@@ -173,14 +173,14 @@ def _active_idle(p: pd.DataFrame) -> pd.DataFrame:
 
 
 def compute_features(p: pd.DataFrame, udp_header: str = "cic2017") -> pd.DataFrame:
-    """Une ligne par flux (au moins 2 paquets), colonnes au format TrafficLabelling de CIC-IDS2017.
+    """One row per flow (at least 2 packets), columns in the TrafficLabelling format of CIC-IDS2017.
 
-    udp_header : "cic2017" (comme les données d'entraînement) ou "real" (8 octets, comme 2018).
+    udp_header: "cic2017" (like the training data) or "real" (8 bytes, like 2018).
     """
     if udp_header not in ("cic2017", "real"):
         raise ValueError(udp_header)
     if p.empty:
-        raise PcapError("aucun paquet TCP ou UDP dans le fichier")
+        raise PcapError("no TCP or UDP packet in the file")
     flow, fwd = assign_flows(p)
     p = p.assign(flow=flow, fwd=fwd)
     size = p.groupby("flow").size()
@@ -189,7 +189,7 @@ def compute_features(p: pd.DataFrame, udp_header: str = "cic2017") -> pd.DataFra
     if udp_header == "cic2017":
         p["hdr"] = p.hdr2017
     if p.empty:
-        raise PcapError("aucun flux d'au moins 2 paquets dans le fichier")
+        raise PcapError("no flow of at least 2 packets in the file")
     idx = pd.Index(np.sort(p.flow.unique()), name="flow")
     g = p.groupby("flow")
     first = g.first()
@@ -224,14 +224,14 @@ def compute_features(p: pd.DataFrame, udp_header: str = "cic2017") -> pd.DataFra
         st.insert(0, f"{name} IAT Total", d.groupby(part.flow).sum().reindex(idx).fillna(0.0))
         f = f.join(st)
     flags = {col: ((first.tcp_flags & bit) > 0).astype(float) for col, bit in FLAG_COLUMNS.items()}
-    f["Fwd PSH Flags"] = flags["SYN Flag Count"]      # particularité de CICFlowMeter-V3
+    f["Fwd PSH Flags"] = flags["SYN Flag Count"]      # CICFlowMeter-V3 quirk
     f["Bwd PSH Flags"] = 0.0
     f["Fwd URG Flags"] = flags["CWE Flag Count"]      # idem
     f["Bwd URG Flags"] = 0.0
     f["Fwd Header Length"] = pf.groupby("flow").hdr.sum().reindex(idx, fill_value=0)
     f["Bwd Header Length"] = pb.groupby("flow").hdr.sum().reindex(idx, fill_value=0)
     f["Fwd Packets/s"], f["Bwd Packets/s"] = rate(n_f), rate(n_b)
-    # Statistiques sur tout le flux : CICFlowMeter compte deux fois le premier paquet
+    # Statistics over the whole flow: CICFlowMeter counts the first packet twice
     dup = pd.concat([first.payload.rename("payload").reset_index(), p[["flow", "payload"]]], ignore_index=True)
     ls = dup.groupby("flow").payload
     f["Min Packet Length"], f["Max Packet Length"] = ls.min(), ls.max()
@@ -245,7 +245,7 @@ def compute_features(p: pd.DataFrame, udp_header: str = "cic2017") -> pd.DataFra
     f["Avg Bwd Segment Size"] = f["Bwd Packet Length Mean"]
     for c in ("Fwd Avg Bytes/Bulk", "Fwd Avg Packets/Bulk", "Fwd Avg Bulk Rate",
               "Bwd Avg Bytes/Bulk", "Bwd Avg Packets/Bulk", "Bwd Avg Bulk Rate"):
-        f[c] = 0.0                                   # constantes dans CIC-IDS2017, non utilisées
+        f[c] = 0.0                                   # constant in CIC-IDS2017, unused
     f["Subflow Fwd Packets"], f["Subflow Fwd Bytes"] = n_f, len_f
     f["Subflow Bwd Packets"], f["Subflow Bwd Bytes"] = n_b, len_b
     tcp_f, tcp_b = pf[pf.proto == TCP], pb[pb.proto == TCP]

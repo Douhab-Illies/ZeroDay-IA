@@ -10,7 +10,7 @@ from zeroday_ai.cli import COMMANDS, main
 from zeroday_ai.detector.predict import prepare
 
 
-# ---------------------------------------------------------------- évaluation
+# ---------------------------------------------------------------- evaluation
 def test_evaluate_scores(rng, tmp_path, monkeypatch):
     monkeypatch.setattr(evaluate, "RESULTS", tmp_path)
     val = rng.normal(0, 1, 20_000)
@@ -33,7 +33,7 @@ def test_evaluate_scores(rng, tmp_path, monkeypatch):
     assert json.loads((tmp_path / "toy_metrics.json").read_text())["overall"]["roc_auc"] > 0.99
 
 
-# ---------------------------------------------------------------- préparation d'un CSV à analyser
+# ---------------------------------------------------------------- preparing a CSV to score
 def _raw():
     return pd.DataFrame({
         " Source IP": ["10.0.0.1", "10.0.0.1", "10.0.0.3"],
@@ -48,21 +48,21 @@ def test_prepare_builds_features_in_order():
     X = prepare(_raw(), ["port_https", "Flow Duration", "ctx_src_dports_1m"])
     assert X.dtype == np.float32 and X.shape == (3, 3)
     np.testing.assert_array_equal(X[:, 0], [0, 0, 1])
-    np.testing.assert_array_equal(X[:, 1], [100, 0, 0])   # Inf -> 0, négatif -> 0
+    np.testing.assert_array_equal(X[:, 1], [100, 0, 0])   # Inf -> 0, negative -> 0
     np.testing.assert_array_equal(X[:, 2], [2, 2, 1])
 
 
 def test_prepare_requires_context_columns():
-    with pytest.raises(SystemExit, match="contexte"):
+    with pytest.raises(SystemExit, match="context"):
         prepare(_raw().drop(columns=[" Timestamp"]), ["ctx_src_flows_1m"])
 
 
 def test_prepare_reports_missing_features():
-    with pytest.raises(SystemExit, match="manquantes"):
+    with pytest.raises(SystemExit, match="Missing columns"):
         prepare(_raw(), ["Flow Duration", "Total Fwd Packets"])
 
 
-# ---------------------------------------------------------------- commande zeroday-ai
+# ---------------------------------------------------------------- zeroday-ai command
 def test_cli_usage(capsys):
     assert main([]) == 0
     out = capsys.readouterr().out
@@ -75,8 +75,8 @@ def test_cli_version(capsys):
 
 
 def test_cli_unknown_command(capsys):
-    assert main(["nimporte"]) == 2
-    assert "Commande inconnue" in capsys.readouterr().err
+    assert main(["whatever"]) == 2
+    assert "Unknown command" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("command", list(COMMANDS))

@@ -1,4 +1,4 @@
-"""Découpages pour mesurer la robustesse : nouveau tirage 60/20/20."""
+"""Splits to measure robustness: new 60/20/20 draw."""
 import numpy as np
 import pandas as pd
 
@@ -17,4 +17,4 @@ def test_resplit_proportions_and_determinism():
     for part in (a[a.Label == "BENIGN"], a[a.Label != "BENIGN"]):
         share = part.split.value_counts(normalize=True)
         assert abs(share["train"] - 0.6) < 0.02 and abs(share["val"] - 0.2) < 0.02
-    assert (df.split == "x").all()                       # l'original n'est pas modifié
+    assert (df.split == "x").all()                       # the original is not modified

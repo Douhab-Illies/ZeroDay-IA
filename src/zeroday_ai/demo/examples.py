@@ -1,11 +1,11 @@
-"""Exemples de la démo : extraits de vraies captures de CSE-CIC-IDS2018.
+"""Demo examples: excerpts of real CSE-CIC-IDS2018 captures.
 
-Les captures brutes du dataset sont en accès libre sur AWS, dans un zip par jour (jusqu'à 50 Go).
-Un zip se lit à distance par requêtes HTTP Range : on ouvre seulement la capture voulue, et on lit
-le début du flux jusqu'à la fin de la fenêtre de temps gardée. Seuls quelques dizaines de Mo
-sont téléchargés.
+The raw captures of the dataset are freely available on AWS, in one zip per day (up to 50 GB).
+A zip can be read remotely with HTTP Range requests: only the wanted capture is opened, and
+the start of the stream is read up to the end of the kept time window. Only a few tens of MB
+are downloaded.
 
-Usage : zeroday-ai demo --download-examples
+Usage: zeroday-ai demo --download-examples
 """
 import io
 import urllib.parse
@@ -22,9 +22,9 @@ BUCKET = "https://cse-cic-ids2018.s3.ca-central-1.amazonaws.com/"
 @dataclass(frozen=True)
 class Example:
     filename: str
-    day: str          # dossier du jour dans le bucket
-    member: str       # capture dans pcap.zip
-    start: float      # début de la fenêtre gardée (horodatage Unix, UTC)
+    day: str          # folder of the day in the bucket
+    member: str       # capture inside pcap.zip
+    start: float      # start of the kept window (Unix timestamp, UTC)
     minutes: float
     description: str
 
@@ -36,15 +36,15 @@ class Example:
 EXAMPLES = [
     Example("ddos_hoic_2018-02-21.pcap", "Wednesday-21-02-2018", "pcap/UCAP172.31.69.28 part 2",
             1519236480.0, 4.5,
-            "DDoS HOIC contre un serveur web (172.31.69.28), 10 machines attaquantes, 21/02/2018"),
+            "DDoS HOIC against a web server (172.31.69.28), 10 attacking hosts, 21/02/2018"),
     Example("ssh_bruteforce_2018-02-14.pcap", "Wednesday-14-02-2018", "pcap/UCAP172.31.69.25",
             1518631020.0, 6.5,
-            "Force brute SSH contre un serveur (172.31.69.25), une machine attaquante, 14/02/2018"),
+            "SSH brute force against a server (172.31.69.25), one attacking host, 14/02/2018"),
 ]
 
 
 class _HttpRangeFile(io.RawIOBase):
-    """Fichier distant en lecture seule, lu par requêtes HTTP Range."""
+    """Read-only remote file, read with HTTP Range requests."""
 
     def __init__(self, url: str):
         self.url, self.pos = url, 0
@@ -80,10 +80,10 @@ def open_remote_zip(url: str) -> zipfile.ZipFile:
 
 
 def trim_pcap(src, dst, start: float, end: float) -> int:
-    """Copie les paquets de [start, end[ dans un pcap ; s'arrête au premier paquet après end (capture triée).
+    """Copies the packets of [start, end[ to a pcap; stops at the first packet after end (sorted capture).
 
-    La source peut être un pcap ou un pcapng. Une capture qui se termine au milieu d'un paquet (fichier
-    coupé) est lue jusqu'au dernier paquet complet.
+    The source may be a pcap or a pcapng. A capture that ends in the middle of a packet (cut
+    file) is read up to the last complete packet.
     """
     reader = dpkt.pcap.UniversalReader(src)
     writer = dpkt.pcap.Writer(dst, snaplen=reader.snaplen, linktype=reader.datalink())
@@ -96,7 +96,7 @@ def trim_pcap(src, dst, start: float, end: float) -> int:
                 writer.writepkt(buf, ts)
                 n += 1
     except (dpkt.NeedData, dpkt.UnpackError):
-        print(f"  capture coupée au milieu d'un paquet : lue jusqu'au paquet {n:,}")
+        print(f"  capture cut in the middle of a packet: read up to packet {n:,}")
     return n
 
 
@@ -108,7 +108,7 @@ def download(example: Example, out_dir: Path) -> Path:
         n = trim_pcap(src, dst, example.start, example.start + 60 * example.minutes)
     if n == 0:
         tmp.unlink()
-        raise RuntimeError(f"aucun paquet dans la fenêtre demandée pour {example.filename}")
+        raise RuntimeError(f"no packet in the requested window for {example.filename}")
     tmp.rename(out)
     return out
 
@@ -116,8 +116,8 @@ def download(example: Example, out_dir: Path) -> Path:
 def download_all(out_dir: Path) -> None:
     for ex in EXAMPLES:
         if (out_dir / ex.filename).exists():
-            print(f"  {ex.filename} : déjà présent")
+            print(f"  {ex.filename}: already present")
             continue
-        print(f"  {ex.filename} : {ex.description}…", flush=True)
+        print(f"  {ex.filename}: {ex.description}…", flush=True)
         path = download(ex, out_dir)
         print(f"    -> {path} ({path.stat().st_size / 1e6:.0f} Mo)")

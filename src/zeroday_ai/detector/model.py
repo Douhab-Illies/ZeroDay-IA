@@ -1,21 +1,21 @@
-"""ZeroDay-AI : détecteur hybride d'attaques réseau, conçu pour les attaques jamais vues.
+"""ZeroDay-AI: hybrid network attack detector, designed for never-seen attacks.
 
-Composants disponibles :
-  - autoencoder : appris sur le bénin seul ; détecte tout écart au trafic normal (non supervisé).
-  - behavior    : un second autoencodeur, sur les seules features de comportement (ctx_*). Dans
-                  l'autoencodeur principal, un écart sur quelques features de contexte se noie dans
-                  l'erreur de reconstruction des ~70 features par flux ; isolées, elles pèsent
-                  pleinement. C'est ce qui trahit les attaques discrètes (bot, infiltration).
-  - deepsad     : Deep SAD (Ruff et al., 2020) ; une hypersphère autour du bénin, les attaques
-                  connues sont repoussées loin du centre. Évalué, mais non retenu dans la fusion
-                  finale (il n'apporte rien une fois le gradient boosting présent).
-  - gbm         : gradient boosting bénin/attaque ; excellent sur les attaques connues et leurs variantes.
+Available components:
+  - autoencoder: learned on benign traffic only; detects any deviation from normal traffic (unsupervised).
+  - behavior   : a second autoencoder, on the behavior features (ctx_*) only. In the main
+                 autoencoder, a deviation on a few context features is drowned in the
+                 reconstruction error of the ~70 per-flow features; isolated, they carry their full
+                 weight. This is what gives stealthy attacks away (bot, infiltration).
+  - deepsad    : Deep SAD (Ruff et al., 2020); a hypersphere around benign traffic, known attacks
+                 are pushed far from the center. Evaluated, but not kept in the final fusion
+                 (it adds nothing once gradient boosting is there).
+  - gbm        : benign/attack gradient boosting; excellent on known attacks and their variants.
 
-Chaque score est converti en « surprise » calibrée sur du bénin : -log10(proportion de flux bénins
-au moins aussi anormaux). Fusion des composants choisis :
-  - "max" : il suffit qu'un composant trouve le flux très anormal ;
-  - "sum" : somme des surprises (méthode de Fisher), cumule des signaux faibles concordants.
-Le seuil est fixé sur du bénin seul, pour un taux de faux positifs cible.
+Each score is converted into a "surprise" calibrated on benign traffic: -log10(share of benign
+flows at least as anomalous). Fusion of the chosen components:
+  - "max": one component finding the flow very anomalous is enough;
+  - "sum": sum of the surprises (Fisher's method), adds up weak signals that agree.
+The threshold is set on benign traffic only, for a target false positive rate.
 """
 import json
 import time
@@ -36,7 +36,7 @@ AE_ARCH = dict(hidden=(128, 64), latent=16)
 
 
 class DeepSADNet(nn.Module):
-    """Sans biais : sinon le réseau peut tout envoyer sur le centre (solution triviale)."""
+    """No bias: otherwise the network can map everything to the center (trivial solution)."""
 
     def __init__(self, n_features: int, hidden=(128, 64), rep=32):
         super().__init__()
@@ -55,7 +55,7 @@ VAL_PREFIX = "val_ref__"
 
 
 class Calibrator:
-    """Score brut -> surprise = -log10((nb de bénins de référence >= score + 1) / (n + 1))."""
+    """Raw score -> surprise = -log10((number of reference benign flows >= score + 1) / (n + 1))."""
 
     def __init__(self, ref):
         self.ref = np.sort(np.asarray(ref, dtype=np.float64))
@@ -70,7 +70,7 @@ class ZeroDayAI:
     def __init__(self, features, fusion=COMPONENTS, mode="sum", target_fpr=0.01, device=None, log=print,
                  seed=SEED):
         assert mode in ("max", "sum"), mode
-        self.seed = seed                      # initialisation des réseaux, échantillonnages, arbres
+        self.seed = seed                      # network initialization, sampling, trees
         self.features = list(features)
         self.fusion = list(fusion)
         self.mode = mode
@@ -80,7 +80,7 @@ class ZeroDayAI:
         self.tf = self.ae = self.dsad = self.center = self.gbm = None
         self.tf_beh = self.ae_beh = None
         self.beh_idx = [i for i, f in enumerate(self.features) if f.startswith(BEHAVIOR_PREFIX)]
-        if not self.beh_idx:                  # sans features de contexte, pas de composant comportement
+        if not self.beh_idx:                  # without context features, no behavior component
             self.fusion = [c for c in self.fusion if c != "behavior"]
         self.calib, self.val_ref, self.threshold = {}, None, None
 
@@ -93,12 +93,12 @@ class ZeroDayAI:
         self.dsad.eval()
         return torch.cat([((self.dsad(b) - self.center) ** 2).sum(1) for b in t.split(bs)])
 
-    # ------------------------------------------------------------------ entraînement
+    # ------------------------------------------------------------------ training
     def _t_beh(self, X):
         return torch.from_numpy(self.tf_beh.transform(X[:, self.beh_idx])).to(self.device)
 
     def fit_unsupervised(self, Xb, Xb_val, epochs=60, bs=1024, lr=1e-3, patience=6):
-        """Transformation des features + autoencodeurs (complet et comportement), sur le bénin uniquement."""
+        """Feature transformation + autoencoders (full and behavior), on benign traffic only."""
         self.tf = make_transformer().fit(Xb)
         self.ae = self._train_ae(self._t(Xb), self._t(Xb_val), "AE", epochs, bs, lr, patience)
         if self.beh_idx:
@@ -139,7 +139,7 @@ class ZeroDayAI:
 
     def fit_supervised(self, Xb, Xa, epochs=12, bs=1024, attack_bs=256, lr=1e-3, eta=1.0,
                        gbm_benign=400_000):
-        """Deep SAD + gradient boosting, avec le bénin et les attaques CONNUES (Xa)."""
+        """Deep SAD + gradient boosting, with benign traffic and the KNOWN attacks (Xa)."""
         torch.manual_seed(self.seed)
         rng = np.random.default_rng(self.seed)
         tb, ta = self._t(Xb), self._t(Xa)
@@ -149,7 +149,7 @@ class ZeroDayAI:
         with torch.no_grad():
             init = torch.from_numpy(rng.choice(len(tb), min(200_000, len(tb)), replace=False)).to(self.device)
             c = net(tb[init]).mean(0)
-            c[(c.abs() < 0.1) & (c >= 0)] = 0.1   # centre loin de 0 : évite l'effondrement
+            c[(c.abs() < 0.1) & (c >= 0)] = 0.1   # center away from 0: avoids collapse
             c[(c.abs() < 0.1) & (c < 0)] = -0.1
         opt = torch.optim.Adam(net.parameters(), lr=lr, weight_decay=1e-6)
         for ep in range(1, epochs + 1):
@@ -168,7 +168,7 @@ class ZeroDayAI:
                 tot_a += da.mean().item()
             if ep % 4 == 0 or ep == 1:
                 n = -(-len(tb) // bs)
-                self.log(f"  [DeepSAD] epoch {ep:2d} | dist bénin {tot_b / n:.4f} | dist attaques {tot_a / n:.2f}"
+                self.log(f"  [DeepSAD] epoch {ep:2d} | benign dist {tot_b / n:.4f} | attack dist {tot_a / n:.2f}"
                          f" | {time.time() - t0:.1f}s")
         self.dsad, self.center = net.eval(), c
 
@@ -185,7 +185,7 @@ class ZeroDayAI:
         self.log(f"  [GBM] {self.gbm.n_iter_} arbres | {time.time() - t0:.1f}s")
 
     def calibrate(self, Xb_val):
-        """Moitié A du bénin de validation : calibration des scores. Moitié B : seuil d'alerte."""
+        """Half A of the benign validation traffic: score calibration. Half B: alert threshold."""
         m = np.random.default_rng(SEED).random(len(Xb_val)) < 0.5
         self.calib = {k: Calibrator(v) for k, v in self.component_scores(Xb_val[m]).items()}
         self.val_ref = self.surprisals(Xb_val[~m])
@@ -218,14 +218,14 @@ class ZeroDayAI:
         return float(np.quantile(self.fuse(self.val_ref, comps, mode), 1 - fpr))
 
     def expected_fpr(self, threshold):
-        """Part du bénin de référence (moitié B) au-dessus d'un seuil donné."""
+        """Share of the reference benign traffic (half B) above a given threshold."""
         return float((self.fuse(self.val_ref, self.fusion, self.mode) > threshold).mean())
 
     def score(self, X):
         return self.fuse(self.surprisals(X), self.fusion, self.mode)
 
     def predict(self, X):
-        """Renvoie (alerte booléenne, score, surprises par composant)."""
+        """Returns (boolean alert, score, surprises per component)."""
         S = self.surprisals(X)
         s = self.fuse(S, self.fusion, self.mode)
         return s > self.threshold, s, S
@@ -242,7 +242,7 @@ class ZeroDayAI:
             joblib.dump(self.tf_beh, path / "transformer_behavior.joblib")
             torch.save(self.ae_beh.state_dict(), path / "behavior.pt")
         refs = {k: c.ref for k, c in self.calib.items()}
-        if self.val_ref is not None:     # surprises du bénin de référence : seuils pour d'autres taux
+        if self.val_ref is not None:     # surprises of the reference benign traffic: thresholds for other rates
             refs |= {f"{VAL_PREFIX}{k}": v for k, v in self.val_ref.items()}
         np.savez_compressed(path / "calibration.npz", **refs)
         cfg = {

@@ -3,10 +3,10 @@ from torch import nn
 
 
 class AutoEncoder(nn.Module):
-    """Autoencodeur dense : compresse un flux réseau puis le reconstruit.
+    """Dense autoencoder: compresses a network flow, then reconstructs it.
 
-    Entraîné sur du trafic bénin, il reconstruit mal ce qu'il n'a jamais vu :
-    l'erreur de reconstruction sert de score d'anomalie.
+    Trained on benign traffic, it reconstructs poorly what it has never seen:
+    the reconstruction error is the anomaly score.
     """
 
     def __init__(self, n_features: int, hidden=(64, 32), latent=12, dropout=0.1):
@@ -28,7 +28,7 @@ class AutoEncoder(nn.Module):
 
     @torch.no_grad()
     def anomaly_score(self, x: torch.Tensor, batch_size=65_536) -> torch.Tensor:
-        """Erreur quadratique moyenne de reconstruction par flux."""
+        """Mean squared reconstruction error per flow."""
         self.eval()
         out = [((self(b) - b) ** 2).mean(dim=1) for b in x.split(batch_size)]
         return torch.cat(out)

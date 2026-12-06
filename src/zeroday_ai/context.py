@@ -1,32 +1,32 @@
-"""Features de contexte : le comportement de la machine autour de chaque flux.
+"""Context features: the behavior of the host around each flow.
 
-Un flux de scan de ports ou de bot paraît banal tout seul. Ce qui le trahit, c'est le contexte :
-une source qui contacte 500 ports différents dans la minute, une cible visée par des dizaines
-de sources, etc. Ces features sont des comptages par fenêtre de temps ; les IP elles-mêmes ne
-sont jamais données au modèle (elles sont propres au réseau du dataset).
+A port-scan or bot flow looks harmless on its own. What gives it away is the context:
+a source that contacts 500 different ports within a minute, a target hit by dozens of
+sources, etc. These features are counts per time window; the IPs themselves are never
+given to the model (they are specific to the dataset's network).
 
-Deux familles visent les attaques discrètes, qui ne font pas de volume :
-- persistance (fenêtre d'1 h) : un bot contacte son serveur de commande toutes les 1 à 2 minutes,
-  pendant des heures, avec peu de connexions à chaque fois. Les paires normales actives aussi
-  longtemps le sont en général avec beaucoup plus de connexions par minute ;
-- nouveauté : une machine compromise contacte des machines qu'elle n'avait jamais contactées.
-  Ces features ne sont calculées qu'après WARMUP minutes d'historique (0 avant), sinon tout le
-  début d'une capture paraîtrait nouveau.
+Two families target stealthy attacks, which make no volume:
+- persistence (1 h window): a bot contacts its command server every 1 to 2 minutes, for
+  hours, with few connections each time. Normal pairs active for as long usually make many
+  more connections per minute;
+- novelty: a compromised host contacts hosts it had never contacted before.
+  These features are only computed after WARMUP minutes of history (0 before), otherwise the
+  whole start of a capture would look new.
 """
 import numpy as np
 import pandas as pd
 
 ID_COLS = ["Flow ID", "Source IP", "Source Port", "Destination IP", "Protocol", "Timestamp"]
 WINDOWS = (1, 5)  # minutes
-LONG_WINDOW = 60  # minutes, persistance
-WARMUP = 60       # minutes d'historique avant de juger qu'une destination est nouvelle
+LONG_WINDOW = 60  # minutes, persistence
+WARMUP = 60       # minutes of history before a destination can be judged new
 
 
 def parse_timestamp(ts: pd.Series, cic_hour_fix=True):
-    """'d/m/yyyy H:MM[:SS]' -> (date, minute de la journée).
+    """'d/m/yyyy H:MM[:SS]' -> (date, minute of the day).
 
-    Les CSV de CIC-IDS2017 notent l'heure sur 12 h sans AM/PM : pendant les heures de bureau
-    (8 h - 17 h), « 1:30 » veut dire 13 h 30. cic_hour_fix ajoute 12 h aux heures < 8.
+    The CIC-IDS2017 CSVs write the hour on a 12 h clock without AM/PM: during office hours
+    (8 am - 5 pm), "1:30" means 1:30 pm. cic_hour_fix adds 12 h to hours < 8.
     """
     parts = ts.astype(str).str.strip().str.split(" ", n=1, expand=True)
     hm = parts[1].str.split(":", expand=True)
@@ -38,7 +38,7 @@ def parse_timestamp(ts: pd.Series, cic_hour_fix=True):
 
 
 def add_context_features(df: pd.DataFrame, cic_hour_fix=True) -> pd.DataFrame:
-    """Ajoute les colonnes ctx_* à partir de Source IP, Destination IP, Destination Port, Timestamp."""
+    """Adds the ctx_* columns from Source IP, Destination IP, Destination Port, Timestamp."""
     date, minute = parse_timestamp(df["Timestamp"], cic_hour_fix)
     g = pd.DataFrame({
         "date": date,
@@ -50,13 +50,13 @@ def add_context_features(df: pd.DataFrame, cic_hour_fix=True) -> pd.DataFrame:
     for w in WINDOWS:
         g["t"] = np.floor_divide(minute, w)
         src, dst, pair = ["date", "t", "src"], ["date", "t", "dst"], ["date", "t", "src", "dst"]
-        new[f"ctx_src_flows_{w}m"] = g.groupby(src).dport.transform("size")      # volume émis
-        new[f"ctx_src_dports_{w}m"] = g.groupby(src).dport.transform("nunique")  # scan de ports
-        new[f"ctx_src_dsts_{w}m"] = g.groupby(src).dst.transform("nunique")      # balayage d'hôtes
+        new[f"ctx_src_flows_{w}m"] = g.groupby(src).dport.transform("size")      # volume sent
+        new[f"ctx_src_dports_{w}m"] = g.groupby(src).dport.transform("nunique")  # port scan
+        new[f"ctx_src_dsts_{w}m"] = g.groupby(src).dst.transform("nunique")      # host sweep
         new[f"ctx_dst_flows_{w}m"] = g.groupby(dst).dport.transform("size")      # (D)DoS
-        new[f"ctx_dst_srcs_{w}m"] = g.groupby(dst).src.transform("nunique")      # DDoS distribué
+        new[f"ctx_dst_srcs_{w}m"] = g.groupby(dst).src.transform("nunique")      # distributed DoS
         new[f"ctx_pair_flows_{w}m"] = g.groupby(pair).dport.transform("size")    # brute force
-        new[f"ctx_pair_dports_{w}m"] = g.groupby(pair).dport.transform("nunique")  # scan d'un hôte
+        new[f"ctx_pair_dports_{w}m"] = g.groupby(pair).dport.transform("nunique")  # scan of one host
     g["minute"] = minute
     new |= _persistence_features(g)
     new |= _novelty_features(g)
@@ -66,11 +66,11 @@ def add_context_features(df: pd.DataFrame, cic_hour_fix=True) -> pd.DataFrame:
 
 
 def _persistence_features(g: pd.DataFrame) -> dict:
-    """Par paire source -> destination, sur des fenêtres d'1 h : connexions, minutes actives, régularité.
+    """Per source -> destination pair, over 1 h windows: connections, active minutes, regularity.
 
-    Régularité = 1 / (1 + coefficient de variation des écarts entre minutes actives) : 1 pour une
-    paire active à intervalles constants, proche de 0 pour une activité en rafales ; 0 s'il y a moins
-    de 3 minutes actives (pas assez pour juger).
+    Regularity = 1 / (1 + coefficient of variation of the gaps between active minutes): 1 for a
+    pair active at constant intervals, close to 0 for bursty activity; 0 if there are fewer than
+    3 active minutes (not enough to judge).
     """
     g = g.assign(t=np.floor_divide(g.minute, LONG_WINDOW))
     pair = ["date", "t", "src", "dst"]
@@ -87,12 +87,12 @@ def _persistence_features(g: pd.DataFrame) -> dict:
 
 
 def _novelty_features(g: pd.DataFrame) -> dict:
-    """Première connexion de la paire dans la capture, nouvelles destinations de la source en 1 h."""
+    """First connection of the pair in the capture, new destinations of the source within 1 h."""
     first = g.groupby(["date", "src", "dst"]).minute.transform("min")
     start = g.groupby("date").minute.transform("min")
-    judged = first >= start + WARMUP                        # assez d'historique pour dire « nouveau »
+    judged = first >= start + WARMUP                        # enough history to call it "new"
     new_pair = judged & (g.minute == first)
-    # destinations contactées pour la première fois par la source, dans la même fenêtre d'1 h
+    # destinations contacted for the first time by the source, in the same 1 h window
     t = np.floor_divide(g.minute, LONG_WINDOW)
     firsts = pd.DataFrame({"date": g.date, "src": g.src, "dst": g.dst,
                            "t": np.floor_divide(first, LONG_WINDOW)})[judged.to_numpy()].drop_duplicates()

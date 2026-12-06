@@ -27,7 +27,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
-      # PyTorch CPU : évite de télécharger la version CUDA (plusieurs Go)
+      # CPU PyTorch: avoids downloading the CUDA build (several GB)
       - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
       - run: pip install -e ".[dev]"
       - run: pytest
