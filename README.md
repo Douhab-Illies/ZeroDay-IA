@@ -19,6 +19,11 @@ ZeroDay-AI combine :
   5 minutes et 1 heure (ports et hôtes contactés, sources visant une même cible, contacts réguliers
   et persistants, destinations nouvelles…).
 
+**Pour découvrir le projet en quelques minutes** :
+[présentation](docs/presentation/ZeroDay-AI-presentation.pdf) (14 diapositives, aussi en
+[PowerPoint](docs/presentation/ZeroDay-AI-presentation.pptx)) et
+[rapport complet](docs/rapport/ZeroDay-AI-rapport.pdf) (16 pages, PDF).
+
 ## En résumé
 
 1. **Sur le réseau où il a appris**, ZeroDay-AI détecte 99,7 % des flux d'attaques qu'il n'a jamais
@@ -264,6 +269,8 @@ push, sous Python 3.10 et 3.12.
 │   ├── methodologie.md     données, nettoyage, features, modèle, protocole d'évaluation
 │   ├── resultats.md        résultats détaillés et limites
 │   ├── demo.md             démo web, extraction des flux d'un pcap
+│   ├── presentation/       présentation du projet (pptx et pdf)
+│   ├── rapport/            rapport du projet (pdf)
 │   └── figures/
 ├── .github/workflows/ci.yml
 ├── pyproject.toml          métadonnées, dépendances, commande zeroday-ai, config pytest/ruff
