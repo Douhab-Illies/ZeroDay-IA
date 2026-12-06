@@ -1,0 +1,36 @@
+cff-version: 1.2.0
+message: "If you use ZeroDay-AI, please cite the software and the preprint below."
+type: software
+title: "ZeroDay-AI: An Open-Source Hybrid Machine Learning System for Network Intrusion Detection"
+version: 1.8.0
+date-released: 2026-12-06
+license: MIT
+doi: 10.5281/zenodo.24901459
+repository-code: "https://github.com/Douhab-Illies/ZeroDay-IA"
+authors:
+  - family-names: Douhab
+    given-names: Illies
+keywords:
+  - intrusion detection
+  - zero-day attacks
+  - anomaly detection
+  - autoencoder
+  - CIC-IDS2017
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.24901459
+    description: "Software (version 1.8.0)"
+  - type: doi
+    value: 10.5281/zenodo.24901641
+    description: "Preprint describing the method and the results"
+preferred-citation:
+  type: article
+  title: "ZeroDay-AI: Hybrid network intrusion detection for unseen attack families under temporal and cross-network shift"
+  authors:
+    - family-names: Douhab
+      given-names: Illies
+  year: 2026
+  doi: 10.5281/zenodo.24901641
+  publisher:
+    name: Zenodo
+  notes: "Preprint"

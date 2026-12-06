@@ -11,10 +11,20 @@ license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Illies Douhab" }]
 requires-python = ">=3.10"
-keywords = ["intrusion-detection", "zero-day", "anomaly-detection", "deep-learning", "cic-ids2017"]
+keywords = ["intrusion-detection", "zero-day", "anomaly-detection", "deep-learning", "autoencoder", "network-security",
+            "pcap", "cic-ids2017", "ctu-13"]
 classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Information Technology",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
     "Topic :: Security",
+    "Topic :: System :: Networking :: Monitoring",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 dependencies = [
@@ -36,7 +46,12 @@ demo = ["streamlit>=1.40", "altair>=5"]
 zeroday-ai = "zeroday_ai.cli:main"
 
 [project.urls]
+Homepage = "https://github.com/Douhab-Illies/ZeroDay-IA"
 Repository = "https://github.com/Douhab-Illies/ZeroDay-IA"
+Documentation = "https://github.com/Douhab-Illies/ZeroDay-IA/blob/main/docs/methodology.md"
+Changelog = "https://github.com/Douhab-Illies/ZeroDay-IA/blob/main/CHANGELOG.md"
+Issues = "https://github.com/Douhab-Illies/ZeroDay-IA/issues"
+DOI = "https://doi.org/10.5281/zenodo.24901459"
 
 [tool.setuptools.dynamic]
 version = { attr = "zeroday_ai.__version__" }
