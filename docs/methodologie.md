@@ -177,8 +177,8 @@ x tel que la moyenne, sur les minutes de la fenêtre, de la part des connexions 
 ignorant le quart des minutes où elle est la plus élevée, soit égale à la même statistique calculée
 sur la référence (moitié B du bénin de validation, découpée dans l'ordre du temps en groupes de la
 taille d'une minute de la fenêtre) au seuil d'origine. Résolution par dichotomie. La hausse du seuil
-est limitée à 2 unités de score par heure. Avant 30 minutes d'historique, le seuil d'origine
-s'applique. Les réglages ont été choisis parmi une dizaine de configurations sur les mêmes jours (biais de
+est limitée à 2 unités de score par heure, sauf pour le premier seuil calculé. Avant 30 minutes
+d'historique, le seuil d'origine s'applique. Les réglages ont été choisis parmi une dizaine de configurations sur les mêmes jours (biais de
 sélection, section 7).
 
 **Modèle final (`src/zeroday_ai/detector/train.py`)** : entraîné avec toutes les familles. Son évaluation sur
@@ -210,7 +210,11 @@ le disque ; une capture coupée au milieu d'un paquet est lue jusqu'au dernier p
 disjoints (adaptation des autoencodeurs, recalibration, test), comme pour 2018 ; le serveur DNS du
 réseau en fait partie, comme dans un trafic enregistré en conditions réelles. En plus des métriques
 par connexion, chaque machine locale (au moins 100 connexions émises) est classée par part de ses
-connexions en alerte : c'est l'ordre dans lequel un analyste les examinerait.
+connexions en alerte : c'est l'ordre dans lequel un analyste les examinerait. Deux scénarios
+d'adaptation de plus utilisent le seuil adaptatif, recalculé sur tout le trafic de la fenêtre dans
+l'ordre du temps : modèle de 2017 tel quel (référence : bénin de validation de 2017), et autoencodeurs
+adaptés (référence : moitié B du lot de recalibration local). La détection et les fausses alertes y
+sont aussi mesurées après les 30 minutes de mise en route.
 
 **Baselines** : un Isolation Forest et un autoencodeur seul, entraînés sur le bénin et sur les
 features par flux (`CSV/MachineLearningCVE`). Comme ils ne voient aucune attaque, toutes les attaques
@@ -223,7 +227,7 @@ sont pour eux des zero-days.
   ce qui rend ces chiffres légèrement optimistes.
 - **Découpage aléatoire** : le bénin d'entraînement et de test vient des mêmes jours. Le découpage
   par jour (section 6) montre que le seuil fixe dérive sur une journée jamais vue : 2 à 5 % de fausses
-  alertes au lieu de 1 % (1,0 à 2,9 % avec le seuil adaptatif, dont les réglages ont été choisis sur
+  alertes au lieu de 1 % (1,0 à 1,9 % avec le seuil adaptatif, dont les réglages ont été choisis sur
   ces mêmes jours).
 - **Erreurs d'étiquetage** : une partie du bénin de CIC-IDS2017 est en réalité un scan de ports (15 %
   du bénin du jeudi, 8 % du vendredi). Dans le découpage aléatoire, ce trafic se retrouve aussi dans le

@@ -39,6 +39,7 @@ from sklearn.metrics import roc_auc_score
 
 from zeroday_ai.common import MODELS, RESULTS, ROOT, SEED
 from zeroday_ai.demo.examples import trim_pcap
+from zeroday_ai.detector.adaptive import AdaptiveThreshold
 from zeroday_ai.detector.cross_dataset import AdaptedAE
 from zeroday_ai.detector.model import ZeroDayAI
 from zeroday_ai.detector.predict import prepare
@@ -73,7 +74,8 @@ VARIANTS = {
     "AE+GBM somme": (["autoencoder", "gbm"], "sum"),
     "AE+Comp.+GBM somme": (["autoencoder", "behavior", "gbm"], "sum"),
 }
-SCENARIOS = ("sans adaptation", "seuil recalibré", "AE adapté")
+SCENARIOS = ("sans adaptation", "seuil recalibré", "AE adapté", "seuil adaptatif", "AE adapté + seuil adaptatif")
+ADAPTIVE = {"seuil adaptatif": "sans adaptation", "AE adapté + seuil adaptatif": "AE adapté"}   # -> modèle de base
 SERVICES = {25: "SMTP (spam)", 587: "SMTP (spam)", 443: "443 (commande)", 65500: "65500 (commande)",
             6667: "IRC", 53: "DNS", 80: "HTTP", 137: "NetBIOS", 139: "NetBIOS", 445: "SMB"}
 
@@ -139,45 +141,73 @@ def host_ranking(alert, src, infected):
             "top": [(h, round(float(v), 4)) for h, v in g["mean"].head(5).items()]}
 
 
-def evaluate(model, S, lab, variants, hosts=None, src=None, infected=()):
+def evaluate(model, S, lab, variants, hosts=None, src=None, infected=(), flow_thr=None, settled=None):
+    """flow_thr : {variante: seuil par connexion} (seuil adaptatif) ; sinon le seuil fixe du modèle.
+
+    settled : connexions après la mise en route du seuil adaptatif ; détection et fausses alertes y sont
+    aussi mesurées (pendant la mise en route, c'est le seuil d'origine qui s'applique).
+    """
     rows = []
     for name, (comps, mode) in variants.items():
-        thr = model.threshold_for(comps, mode)
         s = model.fuse(S, comps, mode)
-        b, n, f = s[lab == "botnet"], s[lab == "normal"], s[lab == "fond"]
-        rows.append({"variant": name, "detection": float((b > thr).mean()), "fpr_normal": float((n > thr).mean()),
-                     "alert_fond": float((f > thr).mean()),
+        thr = flow_thr[name] if flow_thr is not None else model.threshold_for(comps, mode)
+        alert = s > thr                                   # seuil fixe ou un seuil par connexion
+        b, n = s[lab == "botnet"], s[lab == "normal"]
+        rows.append({"variant": name, "detection": float(alert[lab == "botnet"].mean()),
+                     "fpr_normal": float(alert[lab == "normal"].mean()),
+                     "alert_fond": float(alert[lab == "fond"].mean()),
                      "roc_auc": float(roc_auc_score(np.r_[np.zeros(len(n)), np.ones(len(b))], np.r_[n, b])),
-                     "_alert_botnet": b > thr,
-                     "hosts": host_ranking(s > thr, src, infected) if src is not None else None,
-                     "fpr_by_host": ({h: float((s[hosts == h] > thr).mean()) for h in np.unique(hosts[lab == "normal"])}
+                     "_alert_botnet": alert[lab == "botnet"],
+                     "hosts": host_ranking(alert, src, infected) if src is not None else None,
+                     "fpr_by_host": ({h: float(alert[hosts == h].mean()) for h in np.unique(hosts[lab == "normal"])}
                                      if hosts is not None else None)})
+        if settled is not None:
+            for key, label in (("detection_settled", "botnet"), ("fpr_normal_settled", "normal")):
+                sel = settled & (lab == label)
+                rows[-1][key] = float(alert[sel].mean()) if sel.any() else None
     return rows
 
 
-def run_model(path: Path, X_all: dict, lab, fond_split, dports, hosts, src, infected, quick=False):
+def run_model(path: Path, X_all: dict, lab, fond_split, dports, hosts, src, infected, minutes, quick=False):
     model = ZeroDayAI.load(path, device=torch.device("cpu"))
     X = X_all[tuple(model.features)]
     available = set(model.surprisals(X[:2]))
     variants = {k: v for k, v in VARIANTS.items() if set(v[0]) <= available}
     train_f, recal_f = fond_split
-    out = []
+    mask = np.ones(len(lab), dtype=bool)
+    mask[np.r_[train_f, recal_f]] = False             # le trafic servant à l'adaptation n'est pas compté
+    out, built, S_full = [], {}, {}
     for scenario in SCENARIOS:
-        current = model
-        if scenario != "sans adaptation":
-            current = copy.copy(model)
-            current.calibrate(X[recal_f])
-        if scenario == "AE adapté":
-            ae = ZeroDayAI(model.features, fusion=["autoencoder"], mode="max", device=model.device,
-                           log=lambda *_: None)
-            cut = int(0.8 * len(train_f))
-            ae.fit_unsupervised(X[train_f[:cut]], X[train_f[cut:]], epochs=5 if quick else 60)
-            ae.calibrate(X[recal_f])
-            current = AdaptedAE(ae, current, model.target_fpr)
-        mask = np.ones(len(lab), dtype=bool)
-        mask[np.r_[train_f, recal_f]] = False         # le fond servant à l'adaptation n'est pas compté
-        S = {k: v[mask] for k, v in current.surprisals(X).items()}
-        for r in evaluate(current, S, lab[mask], variants, hosts[mask], src[mask], infected):
+        base = ADAPTIVE.get(scenario, scenario)
+        if base not in built:
+            current = model
+            if base != "sans adaptation":
+                current = copy.copy(model)
+                current.calibrate(X[recal_f])
+            if base == "AE adapté":
+                ae = ZeroDayAI(model.features, fusion=["autoencoder"], mode="max", device=model.device,
+                               log=lambda *_: None)
+                cut = int(0.8 * len(train_f))
+                ae.fit_unsupervised(X[train_f[:cut]], X[train_f[cut:]], epochs=5 if quick else 60)
+                ae.calibrate(X[recal_f])
+                current = AdaptedAE(ae, current, model.target_fpr)
+            built[base], S_full[base] = current, current.surprisals(X)
+        current, S_all = built[base], S_full[base]
+        S = {k: v[mask] for k, v in S_all.items()}
+        flow_thr, var = None, variants
+        if scenario in ADAPTIVE:
+            # seuil recalculé chaque minute sur tout le trafic du réseau (non étiqueté), modèle final seulement ;
+            # référence : celle du modèle (bénin de 2017 sans adaptation, lot de recalibration local sinon)
+            var = dict(list(variants.items())[-1:])
+            (name, (comps, mode)), = var.items()
+            if base == "sans adaptation":
+                ref_order = np.arange(len(current.val_ref[comps[0]]))
+            else:                                             # moitié B du lot de recalibration (calibrate())
+                ref_order = minutes[recal_f][~(np.random.default_rng(SEED).random(len(recal_f)) < 0.5)]
+            ada = AdaptiveThreshold(current.fuse(current.val_ref, comps, mode), ref_order, model.target_fpr)
+            flow_thr = {name: ada.thresholds(current.fuse(S_all, comps, mode), minutes)[mask]}
+        settled = (minutes[mask] >= minutes.min() + AdaptiveThreshold.MIN_MINUTES) if scenario in ADAPTIVE else None
+        for r in evaluate(current, S, lab[mask], var, hosts[mask], src[mask], infected, flow_thr, settled):
             alerts = r.pop("_alert_botnet")
             if r["variant"] == list(variants)[-1]:
                 svc = pd.Series(dports[mask][lab[mask] == "botnet"]).map(SERVICES).fillna("autre")
@@ -202,6 +232,8 @@ def run_capture(pcap: Path, infected, args) -> dict:
     n = min(args.max_fond, len(local) // 3)
     fond_split = (local[:n], local[n:2 * n])                # adaptation des AE, recalibration ; le reste : test
     dports = flows["Destination Port"].to_numpy()
+    t = pd.to_datetime(flows["Timestamp"], format="%d/%m/%Y %H:%M:%S")
+    minutes = ((t - t.min()).dt.total_seconds() // 60).to_numpy().astype(np.int64)
     # machine normale concernée par chaque flux (source si elle est dans la liste, sinon destination)
     hosts = np.where(flows["Source IP"].isin(NORMAL_HOSTS), flows["Source IP"], flows["Destination IP"])
 
@@ -213,7 +245,7 @@ def run_capture(pcap: Path, infected, args) -> dict:
             X_all[feats] = prepare(flows.copy(), list(feats), hour_fix=False)
         print(f"\n== {path.name} ==")
         rows = run_model(path, X_all, lab, fond_split, dports, hosts, flows["Source IP"].to_numpy(),
-                         infected, args.quick)
+                         infected, minutes, args.quick)
         results[path.name] = rows
         tab = pd.DataFrame(rows).pivot_table(index="variant", columns="scenario",
                                              values=["detection", "fpr_normal", "alert_fond", "roc_auc"],
@@ -235,11 +267,11 @@ def run_capture(pcap: Path, infected, args) -> dict:
             "results": results}
 
 
-def summary_table(all_res: dict, model: str) -> pd.DataFrame:
-    """Une ligne par scénario : variante finale, autoencodeurs adaptés."""
+def summary_table(all_res: dict, model: str, scenario: str = "AE adapté") -> pd.DataFrame:
+    """Une ligne par scénario de CTU-13 : variante finale, dans le scénario d'adaptation donné."""
     rows = []
     for sc, res in all_res.items():
-        r = [x for x in res["results"].get(model, []) if x["scenario"] == "AE adapté" and "by_service" in x]
+        r = [x for x in res["results"].get(model, []) if x["scenario"] == scenario and "by_service" in x]
         if not r:
             continue
         r, h = r[0], r[0]["hosts"]
@@ -247,7 +279,9 @@ def summary_table(all_res: dict, model: str) -> pd.DataFrame:
                      "flux botnet": res["counts"].get("botnet", 0), "détection": r["detection"],
                      "fausses alertes": r["fpr_normal"], "ROC-AUC": r["roc_auc"],
                      "meilleur rang": h["rank"], "infectées en tête": h["infected_in_top"],
-                     "machines": h["n_hosts"]})
+                     "machines": h["n_hosts"],
+                     "détection après mise en route": r.get("detection_settled"),
+                     "FP après mise en route": r.get("fpr_normal_settled")})
     return pd.DataFrame(rows).set_index("scénario")
 
 
@@ -308,6 +342,21 @@ def main():
             print(f"\n======== {name} : autoencodeurs adaptés, variante finale ========")
             print(tab.to_string(formatters={c: "{:.1%}".format for c in ("détection", "fausses alertes")}
                                 | {"ROC-AUC": "{:.3f}".format}))
+            # comparaison des adaptations : détection / fausses alertes (machines normales) par scénario
+            comp = {}
+            for scen in ("seuil recalibré", "AE adapté", "seuil adaptatif", "AE adapté + seuil adaptatif"):
+                t = summary_table(all_res, name, scen)
+                if not t.empty:
+                    comp[(scen, "détection")] = t["détection"]
+                    comp[(scen, "FP")] = t["fausses alertes"]
+                    if scen in ADAPTIVE:
+                        comp[(scen, "dét. après 30 min")] = t["détection après mise en route"]
+                        comp[(scen, "FP après 30 min")] = t["FP après mise en route"]
+            comp = pd.DataFrame(comp)
+            comp.loc["médiane"] = comp.median()
+            summary[f"{name} | adaptations"] = {f"{a} | {b}": v.to_dict() for (a, b), v in comp.items()}
+            print(f"\n======== {name} : comparaison des adaptations (variante finale) ========")
+            print(comp.to_string(float_format="{:.1%}".format))
         out = RESULTS / f"ctu13_all{suffix}.json"
         out.write_text(json.dumps({"hours": args.hours, "contaminated": args.contaminated, "summary": summary},
                                   indent=2, ensure_ascii=False))

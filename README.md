@@ -26,7 +26,7 @@ ZeroDay-AI combine :
    point faible est Bot, une attaque discrète, passé de 6 % à environ 25 % grâce aux features de
    persistance et à l'autoencodeur de comportement. Sur une journée entière jamais vue, les attaques
    restent détectées mais un seuil fixe dérive (2 à 5 % de fausses alertes). Un **seuil adaptatif**,
-   recalculé chaque minute sur les 3 dernières heures sans étiquette, les ramène à 1,7 % en moyenne
+   recalculé chaque minute sur les 3 dernières heures sans étiquette, les ramène à 1,4 % en moyenne
    sans perdre d'attaque.
 2. **Sur un nouveau réseau**, il ne fonctionne pas tel quel : chaque réseau a son propre trafic
    « normal ». Il faut régler son seuil, et idéalement lui faire réapprendre ce trafic normal. Il suffit
@@ -109,9 +109,10 @@ celles qui se transposent le mieux.
 
 Rbot, quand il lance des attaques par inondation, est détecté à 65–92 %. Les autres botnets, qui
 parlent surtout à leurs serveurs, à 5–17 % (51 % pour le scénario 2). Dans le scénario 13 (Virut),
-84 % du canal de commande est détecté et la machine infectée sort 2ᵉ sur 90. Limite : si la machine
-est déjà infectée quand on enregistre le trafic de référence, le bot est appris comme normal
-(détection 0,3 %).
+84 % du canal de commande est détecté et la machine infectée sort 2ᵉ sur 90. Le seuil adaptatif
+porte la détection médiane à 13 % (0,4 % de fausses alertes), mais seul, sans réapprendre le trafic
+normal, il ne suffit pas sur un nouveau réseau. Limite : si la machine est déjà infectée quand on
+enregistre le trafic de référence, le bot est appris comme normal (détection 0,3 %).
 
 Détails, comparaison des variantes et limites : [docs/resultats.md](docs/resultats.md).
 
@@ -214,7 +215,7 @@ seuil. Détails, validation de l'extraction des flux et limites : [docs/demo.md]
 ## Tests
 
 ```bash
-make test         # 113 tests, environ 10 secondes
+make test         # 114 tests, environ 10 secondes
 make lint         # style du code (ruff)
 ```
 

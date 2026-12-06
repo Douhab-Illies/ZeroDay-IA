@@ -11,7 +11,7 @@ reste entre 0,97 % et 1,03 % dans toutes les configurations.
 |---|---|---|
 | Détecte-t-il une famille d'attaques jamais vue, sur le réseau où il a appris ? | Oui : 99,7 % des flux, 89,4 % en moyenne par famille. Bot, le plus difficile, passe de 6 % à 27 % grâce au composant de comportement. | 1 |
 | Ces chiffres sont-ils stables ? | Sur 5 découpages et entraînements différents : 89,0 % ± 1,2 en moyenne par famille. Bot varie beaucoup (24 % ± 9), mais le composant de comportement l'améliore à chaque fois. | 1 bis |
-| Et sur une journée entière jamais vue ? | Les familles du jour restent détectées, mais un seuil fixe donne 2 à 5 % de fausses alertes au lieu de 1 %. Un seuil adaptatif, recalculé chaque minute sans étiquette, les ramène à 1,7 % en moyenne sans perdre d'attaque. | 1 ter |
+| Et sur une journée entière jamais vue ? | Les familles du jour restent détectées, mais un seuil fixe donne 2 à 5 % de fausses alertes au lieu de 1 %. Un seuil adaptatif, recalculé chaque minute sans étiquette, les ramène à 1,4 % en moyenne sans perdre d'attaque. | 1 ter |
 | Qu'apportent le contexte et les ports ? | Le contexte est décisif (PortScan, BruteForce). Les ports aidaient surtout par des raccourcis propres au dataset : le modèle final s'en passe. | 2 |
 | Fonctionne-t-il sur un autre réseau (CSE-CIC-IDS2018) ? | Pas tel quel (36 à 61 % de fausses alertes). Après réapprentissage du trafic normal local : 66 % de détection, 88 % hors HOIC et Infiltration. | 6 |
 | Le contexte aide-t-il sur un autre réseau ? | Oui : sur un DDoS jamais vu, 88 % sans contexte, 100 % avec. Mais une seule attaque, bruyante, a pu être testée. | 6 bis |
@@ -148,19 +148,20 @@ des **3 heures précédentes** seulement (utilisable en temps réel), **sans auc
    référence au seuil d'origine (mêmes tailles de groupes, pour comparer des taux aussi bruités) ;
 4. la hausse du seuil est limitée à 2 unités de score par heure ; la baisse est libre.
 
-Les 30 premières minutes, faute d'historique, le seuil reste celui d'origine.
+Les 30 premières minutes, faute d'historique, le seuil reste celui d'origine. Le premier seuil calculé
+ensuite n'est pas limité : l'écart initial (autre jour, autre réseau) n'est pas une dérive à freiner.
 
 | Jour mis de côté (cible 1 %) | Seuil fixe | **Seuil adaptatif** |
 |---|---|---|
-| lundi | 2,18 % | **1,25 %** |
-| mardi | 4,83 % | **2,86 %** |
+| lundi | 2,18 % | **1,24 %** |
+| mardi | 4,83 % | **1,38 %** |
 | mercredi | 2,14 % | **1,41 %** |
-| jeudi | 2,80 % | **1,99 %** |
-| vendredi | 1,99 % | **1,01 %** |
-| **Moyenne** | 2,79 % | **1,70 %** |
+| jeudi | 2,80 % | **1,89 %** |
+| vendredi | 1,99 % | **1,00 %** |
+| **Moyenne** | 2,79 % | **1,38 %** |
 
 Fausses alertes hors bénin qui ressemble à un scan. Sur le bénin complet, le seuil adaptatif continue
-de signaler ces scans mal étiquetés (16,6 % le jeudi, 8,7 % le vendredi), ce qui est le comportement
+de signaler ces scans mal étiquetés (16,5 % le jeudi, 8,7 % le vendredi), ce qui est le comportement
 voulu.
 
 **Détection** : identique au seuil fixe pour toutes les familles (BruteForce, DoS, Heartbleed,
@@ -175,11 +176,11 @@ avec les étiquettes du jour) ne détecterait que 20,4 % du bot : le seuil adapt
 |---|---|---|
 | Quantile glissant simple (99 % des 3 dernières heures) | 0,8 % | l'attaque fait monter le seuil : DoS 6,6 %, DDoS 10,1 %, PortScan 33,7 %, BruteForce 42,7 % |
 | Minutes agitées ignorées, sans limite de hausse | 1,3 % | BruteForce 75 % : le matin, l'attaque FTP d'une heure domine une fenêtre encore courte et fait monter le seuil |
-| **Minutes agitées ignorées + hausse limitée (retenu)** | **1,7 %** | aucune perte, sauf Bot (ci-dessus) |
+| **Minutes agitées ignorées + hausse limitée (retenu)** | **1,4 %** | aucune perte, sauf Bot (ci-dessus) |
 
 Limites : les réglages (3 heures, un quart des minutes, 2 par heure) ont été choisis sur ces mêmes
 5 jours, parmi une dizaine de configurations, et une attaque longue et progressive pourrait encore faire
-monter le seuil peu à peu. Le mardi reste à 2,9 % : la limite de hausse ralentit aussi l'adaptation à une dérive rapide.
+monter le seuil peu à peu.
 
 ## 2. Apport de chaque idée
 
@@ -475,6 +476,40 @@ classée (botnet peu actif dans la fenêtre, ou réparti sur plusieurs machines)
 - **Les scénarios 3 et 7** contiennent trop peu de connexions du botnet dans la fenêtre (100 et 59)
   pour conclure.
 
+### Le seuil adaptatif sur CTU-13
+
+Même protocole, avec le seuil adaptatif de la section 1 ter, recalculé chaque minute sur tout le
+trafic du réseau (sans étiquette) :
+- **seuil adaptatif seul** : modèle de 2017 tel quel, aucun trafic de référence local ; le seuil part de
+  celui de 2017 ;
+- **autoencodeurs adaptés + seuil adaptatif** : le seuil part de celui recalibré sur le trafic local.
+
+Pendant les 30 premières minutes, faute d'historique, c'est le seuil de départ qui s'applique ; les
+mesures « après 30 min » portent sur le reste de la fenêtre. Médianes sur les 13 scénarios (variante
+finale, modèle sans bot) :
+
+| Adaptation | Connexions du botnet détectées | Fausses alertes (machines normales) |
+|---|---|---|
+| Seuil recalibré sur le trafic local | 0 % | 2,7 % |
+| **Seuil adaptatif seul**, après 30 min | 0 % | 2,0 % (0 à 5,5 %) |
+| Seuil adaptatif seul, toute la fenêtre | 5,8 % | 25 % ⚠ (98 % pendant la mise en route) |
+| Autoencodeurs adaptés | 9,6 % (pondéré 27,3 %) | 0,3 % |
+| **Autoencodeurs adaptés + seuil adaptatif** | **13,0 %** (pondéré 27,9 %) | 0,4 % |
+
+**Ce que ça montre**
+
+- **Sur un nouveau réseau, le seuil seul ne suffit pas.** Après sa mise en route, le seuil adaptatif
+  ramène les fausses alertes de 98 % à 2 %, aussi bien qu'une recalibration manuelle et sans capture
+  de référence, mais il ne détecte plus rien : le modèle de 2017 trouve tout le trafic de ce réseau
+  anormal, et aucun seuil ne peut séparer le botnet du reste. Il faut réapprendre le trafic normal.
+- **Avec des autoencodeurs adaptés, le seuil adaptatif apporte un petit gain** : la détection
+  médiane passe de 9,6 % à 13,0 %, mieux dans 8 scénarios, pareil dans 4, moins bien dans 1 (le
+  13 : 15,5 % au lieu de 16,8 %), pour 0,1 point de fausses alertes en plus. En détection pondérée
+  par le nombre de connexions, le gain est faible (27,3 % → 27,9 %) : il porte surtout sur les
+  scénarios où le botnet est peu détecté.
+- **Les scénarios 5, 7 et 11 durent moins de 30 minutes** (30, 21 et 16 min) : le seuil adaptatif n'a
+  jamais assez d'historique et reste à sa valeur de départ.
+
 ### Le scénario 13 en détail
 
 Dans le scénario 13, la machine 147.32.84.165 est infectée par **Virut**. Elle contacte ses serveurs
@@ -554,7 +589,7 @@ avec jusqu'à 9 autres dans les scénarios 9 à 12), et des étiquettes « norma
   exacte, et un modèle de séquences sur l'historique de chaque machine.
 - **Changement de jour** : même sur le réseau d'entraînement, un seuil fixe réglé pour 1 % de
   fausses alertes en donne 2 à 5 % sur une journée jamais vue. Le seuil adaptatif les ramène à 1,0 à
-  2,9 % (1,7 % en moyenne) sans perdre d'attaque (section 1 ter), mais n'atteint pas tout à fait 1 %.
+  1,9 % (1,4 % en moyenne) sans perdre d'attaque (section 1 ter).
 - **Botnets discrets** : sur les 13 scénarios de CTU-13, hors attaques par inondation, le trafic des
   bots (commande, spam, fraude au clic, pair-à-pair) reste détecté à 5 à 17 % (section 6 quater).
 - **Changement de réseau** : sans adaptation, le modèle est inutilisable sur un nouveau réseau (2018 et

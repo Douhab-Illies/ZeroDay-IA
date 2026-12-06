@@ -16,6 +16,9 @@ minutes du trafic analysé.
 Enfin, la hausse du seuil est limitée à `max_rise` par heure : la dérive naturelle du trafic est lente
 (quelques dixièmes en plusieurs heures), alors qu'une attaque longue qui occupe l'essentiel d'une
 fenêtre encore courte (début de journée) le ferait sauter en quelques minutes. La baisse est libre.
+Le premier seuil, calculé dès que `min_minutes` minutes d'historique sont disponibles, n'est pas
+limité : sur un nouveau réseau, le seuil d'origine peut être très loin du bon, et cet écart n'est pas
+une dérive à freiner.
 """
 import numpy as np
 
@@ -63,7 +66,9 @@ class AdaptiveThreshold:
     minute encodés en un entier) ; ils fixent le seuil d'origine et le taux d'alerte visé.
     """
 
-    def __init__(self, ref_scores, ref_order, target_fpr=0.01, window=180, trim=0.25, min_minutes=30,
+    MIN_MINUTES = 30                      # historique minimal avant de recalculer le seuil
+
+    def __init__(self, ref_scores, ref_order, target_fpr=0.01, window=180, trim=0.25, min_minutes=MIN_MINUTES,
                  max_rise=2.0, method="trimmed"):
         assert method in METHODS, method
         self.method, self.window, self.trim, self.min_minutes = method, window, trim, min_minutes
@@ -99,8 +104,8 @@ class AdaptiveThreshold:
             lo = np.searchsorted(m, t - self.window, side="left")      # fenêtre [t - window, t[
             hi = starts[i]
             if len(np.unique(m[lo:hi])) < self.min_minutes:
-                prev, prev_t = self.static, t
-                continue                                                 # pas encore assez d'historique
+                prev, prev_t = self.static, None
+                continue                                     # pas encore assez d'historique : seuil d'origine
             ws, wm = s[lo:hi], m[lo:hi]
             if self.method == "quantile":
                 thr = float(np.quantile(ws, 1 - self.target_fpr))

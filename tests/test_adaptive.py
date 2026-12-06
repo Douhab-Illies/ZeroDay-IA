@@ -70,3 +70,13 @@ def test_rise_limit_protects_against_long_attack_early(ref):
     assert (s[attack] > free[attack]).mean() < 0.8           # sans limite, le seuil monte et masque l'attaque
     assert (s[attack] > limited[attack]).mean() > 0.95
     assert limited.max() <= AdaptiveThreshold(*ref).static + 1.0 * 240 / 60 + 1e-9
+
+
+def test_first_threshold_not_rise_limited(ref):
+    """Nouveau réseau : le seuil d'origine est très loin du bon ; le premier seuil calculé le rattrape."""
+    s, m = stream(120, shift=4.0, seed=7)
+    a = AdaptiveThreshold(*ref, window=180, max_rise=0.5)
+    thr = a.thresholds(s, m)
+    late = m >= 40
+    assert thr[late].min() > a.static + 3                  # pas freiné par la limite de hausse
+    assert (s[late] > thr[late]).mean() == pytest.approx(0.01, abs=0.005)

@@ -1,5 +1,16 @@
 # Historique des versions
 
+## 1.7.0
+
+- Seuil adaptatif testé sur les 13 scénarios de CTU-13 (deux scénarios d'adaptation de plus dans
+  `zeroday-ai ctu13`). Seul, sur le modèle de 2017 : 2 % de fausses alertes après 30 minutes, comme une
+  recalibration manuelle mais sans capture de référence, et aucune détection : il faut réapprendre le
+  trafic normal. Avec les autoencodeurs adaptés : détection médiane 13,0 % au lieu de 9,6 %, fausses
+  alertes 0,4 % au lieu de 0,3 %. Mesures après la mise en route ajoutées.
+- Seuil adaptatif : le premier seuil calculé n'est plus limité en hausse (l'écart initial n'est pas
+  une dérive). Découpage par jour : 1,4 % de fausses alertes en moyenne au lieu de 1,7 %, sans perte
+  de détection.
+
 ## 1.6.0
 
 - Seuil adaptatif (`detector/adaptive.py`) : recalculé chaque minute sur les 3 heures précédentes,
