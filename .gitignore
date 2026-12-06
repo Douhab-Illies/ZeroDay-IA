@@ -16,3 +16,6 @@ dist/
 # Regenerable outputs (`make all`); the key figures are copied to docs/figures/
 /results/
 /models/
+
+# Personal demonstration kit (not shared)
+/demonstration/
