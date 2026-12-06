@@ -4,6 +4,8 @@
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![PyTorch](https://img.shields.io/badge/PyTorch-2.x-ee4c2c)
 [![License MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![Software DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24901459.svg)](https://doi.org/10.5281/zenodo.24901459)
+[![Paper DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24901641.svg)](https://doi.org/10.5281/zenodo.24901641)
 
 Detection of **never-seen** (zero-day) network attacks with deep learning and machine learning,
 trained on [CIC-IDS2017](https://www.unb.ca/cic/datasets/ids-2017.html), tested on two other
